@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -204,7 +205,8 @@ fun MultiSearchScreen(onBack: () -> Unit, onOpen: () -> Unit) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0x14FFFFFF), androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                            .background(com.example.ui.theme.SurfaceWhite, androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                            .border(1.dp, com.example.ui.theme.BorderSubtle, androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
                             .clickable {
                                 ViewerLaunch.open(f.uri, hit.page, searched)
                                 onOpen()

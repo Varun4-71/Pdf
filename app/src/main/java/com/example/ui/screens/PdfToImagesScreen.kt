@@ -51,14 +51,20 @@ import coil.compose.AsyncImage
 import com.example.engine.PdfEngine
 import com.example.model.ProcessState
 import com.example.model.SelectedFile
+import androidx.compose.material3.minimumInteractiveComponentSize
+import com.example.ui.components.ErrorBanner
 import com.example.ui.components.FilePickerCard
 import com.example.ui.components.GlassTopBar
 import com.example.ui.components.ProcessingCard
 import com.example.ui.components.SuccessCard
+import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.GlassButton
 import com.example.ui.theme.GlassCard
-import com.example.ui.theme.GlowBlue
 import com.example.ui.theme.MeshBackground
+import com.example.ui.theme.PrimaryBlue
+import com.example.ui.theme.PrimaryBlueSoft
+import com.example.ui.theme.SurfaceSubtle
+import com.example.ui.theme.SurfaceWhite
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -129,8 +135,8 @@ fun PdfToImagesScreen(
                         // Options Card
                         GlassCard(
                             modifier = Modifier.fillMaxWidth(),
-                            backgroundColor = Color(0x221E293B),
-                            borderColor = GlowBlue.copy(alpha = 0.4f)
+                            backgroundColor = SurfaceWhite,
+                            borderColor = BorderSubtle
                         ) {
                             Column(
                                 modifier = Modifier
@@ -158,9 +164,10 @@ fun PdfToImagesScreen(
                                         Box(
                                             modifier = Modifier
                                                 .weight(1f)
+                                                .minimumInteractiveComponentSize()
                                                 .clip(RoundedCornerShape(10.dp))
-                                                .background(if (isSel) GlowBlue.copy(0.25f) else Color(0x15FFFFFF))
-                                                .border(1.dp, if (isSel) GlowBlue else Color(0x25FFFFFF), RoundedCornerShape(10.dp))
+                                                .background(if (isSel) PrimaryBlueSoft else SurfaceSubtle)
+                                                .border(1.dp, if (isSel) PrimaryBlue else BorderSubtle, RoundedCornerShape(10.dp))
                                                 .clickable { selectedFormat = fmt }
                                                 .padding(vertical = 10.dp),
                                             contentAlignment = Alignment.Center
@@ -169,7 +176,7 @@ fun PdfToImagesScreen(
                                                 text = if (fmt == "PNG") "PNG (Lossless)" else "JPG (Compact)",
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (isSel) TextPrimary else TextSecondary
+                                                color = if (isSel) PrimaryBlue else TextSecondary
                                             )
                                         }
                                     }
@@ -189,9 +196,10 @@ fun PdfToImagesScreen(
                                         Box(
                                             modifier = Modifier
                                                 .weight(1f)
+                                                .minimumInteractiveComponentSize()
                                                 .clip(RoundedCornerShape(10.dp))
-                                                .background(if (isSel) GlowBlue.copy(0.25f) else Color(0x15FFFFFF))
-                                                .border(1.dp, if (isSel) GlowBlue else Color(0x25FFFFFF), RoundedCornerShape(10.dp))
+                                                .background(if (isSel) PrimaryBlueSoft else SurfaceSubtle)
+                                                .border(1.dp, if (isSel) PrimaryBlue else BorderSubtle, RoundedCornerShape(10.dp))
                                                 .clickable { selectedDpi = res }
                                                 .padding(vertical = 10.dp),
                                             contentAlignment = Alignment.Center
@@ -200,7 +208,7 @@ fun PdfToImagesScreen(
                                                 text = if (res == "Standard") "Standard (150 DPI)" else "Ultra (300 DPI)",
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (isSel) TextPrimary else TextSecondary
+                                                color = if (isSel) PrimaryBlue else TextSecondary
                                             )
                                         }
                                     }
@@ -230,13 +238,17 @@ fun PdfToImagesScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
-                                itemsIndexed(extractedImages) { index, imgFile ->
+                                itemsIndexed(
+                                    items = extractedImages,
+                                    key = { _, imgFile -> imgFile.absolutePath },
+                                    contentType = { _, _ -> "rendered_page" }
+                                ) { index, imgFile ->
                                     Box(
                                         modifier = Modifier
                                             .aspectRatio(0.75f)
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(Color.White)
-                                            .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(10.dp))
+                                            .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
                                     ) {
                                         AsyncImage(
                                             model = imgFile,
@@ -280,17 +292,10 @@ fun PdfToImagesScreen(
                             )
                         }
                         is ProcessState.Error -> {
-                            GlassCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                backgroundColor = Color(0x303E1515),
-                                borderColor = Color(0xFFEF4444)
-                            ) {
-                                Text(
-                                    text = "Error: ${state.message}",
-                                    color = Color(0xFFFCA5A5),
-                                    modifier = Modifier.padding(16.dp)
-                                )
-                            }
+                            ErrorBanner(
+                                message = state.message,
+                                onDismiss = { processState = ProcessState.Idle }
+                            )
                         }
                         else -> {}
                     }
@@ -345,14 +350,14 @@ fun PdfToImagesScreen(
                             Icon(
                                 imageVector = Icons.Default.Image,
                                 contentDescription = null,
-                                tint = Color(0xFF070B14)
+                                tint = Color.White
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "Extract ${selectedFile!!.pageCount} Pages as Images",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                color = Color(0xFF070B14)
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp,
+                                color = Color.White
                             )
                         }
                     }

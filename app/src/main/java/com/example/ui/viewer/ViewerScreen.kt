@@ -77,6 +77,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -96,6 +97,7 @@ import com.example.engine.ViewerLaunch
 import com.example.engine.ViewerSession
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.DeepObsidian
+import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -108,8 +110,6 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 private enum class ViewerPanel { NONE, PAGES, CONTENTS, RESULTS, OPTIONS }
-
-private val ChromeColor = Color(0xF2101828)
 
 /** Entry point for the reader. The document to show comes from [ViewerLaunch]. */
 @Composable
@@ -438,10 +438,10 @@ private fun ViewerContent(
                         .navigationBarsPadding()
                         .padding(12.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(Color(0xCC111827))
+                        .background(Color(0xF2FFFFFF))
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
-                    Text(text = "${state.currentPage + 1} / ${session.pageCount}", color = TextPrimary, fontSize = 12.sp)
+                    Text(text = "${state.currentPage + 1} / ${session.pageCount}", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
         } else {
@@ -452,7 +452,7 @@ private fun ViewerContent(
                     .statusBarsPadding()
                     .padding(8.dp)
             ) {
-                Icon(imageVector = Icons.Default.Close, contentDescription = "End slide show", tint = Color(0xAAFFFFFF))
+                Icon(imageVector = Icons.Default.Close, contentDescription = "End slide show", tint = TextPrimary)
             }
         }
 
@@ -464,10 +464,10 @@ private fun ViewerContent(
                     .navigationBarsPadding()
                     .padding(bottom = 130.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xEE1F2937))
+                    .background(Color(0xF5FFFFFF))
                     .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
-                Text(text = note, color = TextPrimary, fontSize = 13.sp)
+                Text(text = note, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
         }
 
@@ -597,7 +597,7 @@ private fun ViewerTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(ChromeColor)
+            .background(SurfaceElevated.copy(alpha = 0.96f))
             .statusBarsPadding()
             .height(56.dp)
             .padding(horizontal = 4.dp),
@@ -645,7 +645,7 @@ private fun SearchBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(ChromeColor)
+            .background(SurfaceElevated.copy(alpha = 0.96f))
             .statusBarsPadding()
             .height(56.dp)
             .padding(horizontal = 4.dp),
@@ -703,7 +703,7 @@ private fun ViewerBottomBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(ChromeColor)
+            .background(SurfaceElevated.copy(alpha = 0.96f))
             .navigationBarsPadding()
             .padding(bottom = 4.dp)
     ) {
@@ -723,7 +723,7 @@ private fun ViewerBottomBar(
                     colors = SliderDefaults.colors(
                         thumbColor = CyanAccent,
                         activeTrackColor = CyanAccent,
-                        inactiveTrackColor = Color(0x30FFFFFF)
+                        inactiveTrackColor = com.example.ui.theme.BorderSubtle
                     )
                 )
                 Text(text = "$pageCount", color = TextSecondary, fontSize = 12.sp, modifier = Modifier.width(32.dp))

@@ -98,9 +98,9 @@ fun colorFilterFor(mode: ColorMode): ColorFilter? {
 fun backdropFor(mode: ColorMode): Color {
     return when (mode) {
         ColorMode.NIGHT -> Color(0xFF000000)
-        ColorMode.SEPIA -> Color(0xFF2B2418)
-        ColorMode.HIGH_CONTRAST -> Color(0xFF1A1A1A)
-        ColorMode.NORMAL -> Color(0xFF151B28)
+        ColorMode.SEPIA -> Color(0xFFE7DFCF)
+        ColorMode.HIGH_CONTRAST -> Color(0xFFFFFFFF)
+        ColorMode.NORMAL -> Color(0xFFE8ECF2)
     }
 }
 

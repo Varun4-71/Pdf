@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -12,12 +13,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import android.graphics.Color as AndroidColor
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -25,6 +27,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.engine.FileUtils
 import com.example.engine.PdfEngine
+import com.example.engine.ThemeStore
 import com.example.engine.ViewerLaunch
 import com.example.model.PdfTool
 import com.example.ui.screens.BatchScreen
@@ -44,6 +47,8 @@ import com.example.ui.screens.PdfToImagesScreen
 import com.example.ui.screens.ScanScreen
 import com.example.ui.screens.SplitScreen
 import com.example.ui.screens.TextPdfScreen
+import com.example.ui.theme.AppBackground
+import com.example.ui.theme.LocalAppPalette
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.viewer.ViewerScreen
 
@@ -54,18 +59,38 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        )
 
-        // Initialize embedded PDFBox runtime for Android
+        // Initialize embedded PDFBox runtime and persisted theme preferences
+        ThemeStore.init(this)
         PdfEngine.initialize(this)
         FileUtils.pruneCache(this, 12L * 60L * 60L * 1000L)
         handleIncoming(intent)
 
         setContent {
             MyApplicationTheme {
+                val isDark = LocalAppPalette.current.isDark
+                DisposableEffect(isDark) {
+                    enableEdgeToEdge(
+                        statusBarStyle = if (isDark) {
+                            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                        },
+                        navigationBarStyle = if (isDark) {
+                            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                        }
+                    )
+                    onDispose {}
+                }
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = Color(0xFF070B14)
+                    color = AppBackground
                 ) {
                     val navController = rememberNavController()
 

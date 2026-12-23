@@ -109,8 +109,8 @@ private fun ToolChip(icon: ImageVector, label: String, enabled: Boolean = true, 
     Row(
         modifier = Modifier
             .clip(shape)
-            .background(Color(0x14FFFFFF))
-            .border(1.dp, Color(0x30FFFFFF), shape)
+            .background(com.example.ui.theme.SurfaceWhite)
+            .border(1.dp, com.example.ui.theme.BorderSubtle, shape)
             .alpha(if (enabled) 1f else 0.4f)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -143,7 +143,7 @@ private fun PageCell(
                 .fillMaxWidth()
                 .aspectRatio(0.72f)
                 .clip(shape)
-                .border(if (selected) 3.dp else 1.dp, if (selected) CyanAccent else Color(0x40FFFFFF), shape)
+                .border(if (selected) 2.5.dp else 1.dp, if (selected) CyanAccent else com.example.ui.theme.BorderSubtle, shape)
         ) {
             PdfThumbnail(
                 file = source.file,

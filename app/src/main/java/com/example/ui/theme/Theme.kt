@@ -1,39 +1,109 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.dp
+import com.example.engine.AppThemePreset
+import com.example.engine.ThemeMode
+import com.example.engine.ThemeStore
 
-private val GlassDarkColorScheme = darkColorScheme(
-    primary = CyanAccent,
-    onPrimary = TextDark,
-    primaryContainer = Color(0xFF1E293B),
-    onPrimaryContainer = Color(0xFFE2E8F0),
-    secondary = NeonPurple,
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFF2E1065),
-    onSecondaryContainer = Color(0xFFDDD6FE),
-    tertiary = NeonCyan,
-    onTertiary = TextDark,
-    background = DeepObsidian,
-    onBackground = TextPrimary,
-    surface = DarkNavy,
-    onSurface = TextPrimary,
-    surfaceVariant = Color(0xFF1E293B),
-    onSurfaceVariant = TextSecondary,
-    outline = CardGlassBorder,
-    outlineVariant = Color(0x22FFFFFF)
+val AppShapes = Shapes(
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(24.dp)
 )
 
 @Composable
 fun MyApplicationTheme(
-    darkTheme: Boolean = true, // Force modern dark glass theme by default
+    presetOverride: AppThemePreset? = null,
+    modeOverride: ThemeMode? = null,
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = GlassDarkColorScheme,
-        typography = Typography,
-        content = content
-    )
+    val settings by ThemeStore.settings.collectAsState()
+    val preset = presetOverride ?: settings.preset
+    val mode = modeOverride ?: settings.mode
+    val systemDark = isSystemInDarkTheme()
+    val isDark = when (mode) {
+        ThemeMode.SYSTEM -> systemDark
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+
+    val palette = remember(preset, isDark) { buildPalette(preset, isDark) }
+    val colorScheme = remember(palette) {
+        if (palette.isDark) {
+            darkColorScheme(
+                primary = palette.primaryBlue,
+                onPrimary = palette.onPrimary,
+                primaryContainer = palette.primaryBlueSoft,
+                onPrimaryContainer = palette.primaryBlue,
+                secondary = palette.indigoAccent,
+                onSecondary = palette.onPrimary,
+                secondaryContainer = palette.indigoSoft,
+                onSecondaryContainer = palette.indigoAccent,
+                tertiary = palette.tealAccent,
+                onTertiary = palette.onPrimary,
+                tertiaryContainer = palette.tealSoft,
+                onTertiaryContainer = palette.tealAccent,
+                background = palette.appBackground,
+                onBackground = palette.inkPrimary,
+                surface = palette.surfaceWhite,
+                onSurface = palette.inkPrimary,
+                surfaceVariant = palette.surfaceSubtle,
+                onSurfaceVariant = palette.inkSecondary,
+                outline = palette.borderStrong,
+                outlineVariant = palette.borderSubtle,
+                error = palette.dangerRed,
+                onError = palette.onPrimary,
+                errorContainer = palette.dangerSoft,
+                onErrorContainer = palette.dangerRed
+            )
+        } else {
+            lightColorScheme(
+                primary = palette.primaryBlue,
+                onPrimary = palette.onPrimary,
+                primaryContainer = palette.primaryBlueSoft,
+                onPrimaryContainer = palette.primaryBlueDark,
+                secondary = palette.indigoAccent,
+                onSecondary = palette.onPrimary,
+                secondaryContainer = palette.indigoSoft,
+                onSecondaryContainer = palette.indigoAccent,
+                tertiary = palette.tealAccent,
+                onTertiary = palette.onPrimary,
+                tertiaryContainer = palette.tealSoft,
+                onTertiaryContainer = palette.tealAccent,
+                background = palette.appBackground,
+                onBackground = palette.inkPrimary,
+                surface = palette.surfaceWhite,
+                onSurface = palette.inkPrimary,
+                surfaceVariant = palette.surfaceSubtle,
+                onSurfaceVariant = palette.inkSecondary,
+                outline = palette.borderStrong,
+                outlineVariant = palette.borderSubtle,
+                error = palette.dangerRed,
+                onError = palette.onPrimary,
+                errorContainer = palette.dangerSoft,
+                onErrorContainer = palette.dangerRed
+            )
+        }
+    }
+
+    CompositionLocalProvider(LocalAppPalette provides palette) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            shapes = AppShapes,
+            content = content
+        )
+    }
 }

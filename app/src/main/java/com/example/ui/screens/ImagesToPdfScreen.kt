@@ -53,13 +53,21 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.engine.PdfEngine
 import com.example.model.ProcessState
+import androidx.compose.material3.minimumInteractiveComponentSize
+import com.example.ui.components.ErrorBanner
 import com.example.ui.components.GlassTopBar
 import com.example.ui.components.ProcessingCard
 import com.example.ui.components.SuccessCard
+import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.GlassButton
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.MeshBackground
-import com.example.ui.theme.RadiantRose
+import com.example.ui.theme.PdfRed
+import com.example.ui.theme.PdfRedSoft
+import com.example.ui.theme.PrimaryBlue
+import com.example.ui.theme.PrimaryBlueSoft
+import com.example.ui.theme.SurfaceSubtle
+import com.example.ui.theme.SurfaceWhite
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -109,8 +117,8 @@ fun ImagesToPdfScreen(
                             .fillMaxWidth()
                             .testTag("add_images_card"),
                         onClick = { imagePickerLauncher.launch(arrayOf("image/*")) },
-                        backgroundColor = Color(0x221E293B),
-                        borderColor = RadiantRose.copy(alpha = 0.5f)
+                        backgroundColor = PrimaryBlueSoft,
+                        borderColor = PrimaryBlue.copy(alpha = 0.35f)
                     ) {
                         Row(
                             modifier = Modifier
@@ -122,7 +130,7 @@ fun ImagesToPdfScreen(
                             Icon(
                                 imageVector = Icons.Default.AddPhotoAlternate,
                                 contentDescription = "Add Images",
-                                tint = RadiantRose,
+                                tint = PrimaryBlue,
                                 modifier = Modifier.size(24.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
@@ -142,8 +150,8 @@ fun ImagesToPdfScreen(
                         // Page Size Format selector
                         GlassCard(
                             modifier = Modifier.fillMaxWidth(),
-                            backgroundColor = Color(0x201E293B),
-                            borderColor = Color(0x35FFFFFF)
+                            backgroundColor = SurfaceWhite,
+                            borderColor = BorderSubtle
                         ) {
                             Column(
                                 modifier = Modifier
@@ -168,11 +176,12 @@ fun ImagesToPdfScreen(
                                         Box(
                                             modifier = Modifier
                                                 .weight(1f)
+                                                .minimumInteractiveComponentSize()
                                                 .clip(RoundedCornerShape(10.dp))
-                                                .background(if (isSelected) RadiantRose.copy(0.25f) else Color(0x15FFFFFF))
+                                                .background(if (isSelected) PdfRedSoft else SurfaceSubtle)
                                                 .border(
                                                     1.dp,
-                                                    if (isSelected) RadiantRose else Color(0x25FFFFFF),
+                                                    if (isSelected) PdfRed else BorderSubtle,
                                                     RoundedCornerShape(10.dp)
                                                 )
                                                 .clickable { selectedPageFit = format }
@@ -183,7 +192,7 @@ fun ImagesToPdfScreen(
                                                 text = label,
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (isSelected) TextPrimary else TextSecondary
+                                                color = if (isSelected) PdfRed else TextSecondary
                                             )
                                         }
                                     }
@@ -212,12 +221,16 @@ fun ImagesToPdfScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
-                                itemsIndexed(imageUris) { index, uri ->
+                                itemsIndexed(
+                                    items = imageUris,
+                                    key = { index, uri -> "${uri}_$index" },
+                                    contentType = { _, _ -> "image_tile" }
+                                ) { index, uri ->
                                     Box(
                                         modifier = Modifier
                                             .aspectRatio(1f)
                                             .clip(RoundedCornerShape(12.dp))
-                                            .border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(12.dp))
+                                            .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
                                     ) {
                                         AsyncImage(
                                             model = uri,
@@ -232,7 +245,7 @@ fun ImagesToPdfScreen(
                                                 .padding(6.dp)
                                                 .size(20.dp)
                                                 .clip(CircleShape)
-                                                .background(Color(0xCC000000))
+                                                .background(Color(0xCC0F172A))
                                                 .align(Alignment.TopStart),
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -247,19 +260,22 @@ fun ImagesToPdfScreen(
                                         // Delete button
                                         IconButton(
                                             onClick = { imageUris.removeAt(index) },
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .size(26.dp)
-                                                .padding(4.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(0xCCEF4444))
+                                            modifier = Modifier.align(Alignment.TopEnd)
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Close,
-                                                contentDescription = "Remove",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(12.dp)
-                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(22.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xE6DC2626)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = "Remove image",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -281,17 +297,10 @@ fun ImagesToPdfScreen(
                             )
                         }
                         is ProcessState.Error -> {
-                            GlassCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                backgroundColor = Color(0x303E1515),
-                                borderColor = Color(0xFFEF4444)
-                            ) {
-                                Text(
-                                    text = "Error: ${state.message}",
-                                    color = Color(0xFFFCA5A5),
-                                    modifier = Modifier.padding(16.dp)
-                                )
-                            }
+                            ErrorBanner(
+                                message = state.message,
+                                onDismiss = { processState = ProcessState.Idle }
+                            )
                         }
                         else -> {}
                     }
@@ -338,14 +347,14 @@ fun ImagesToPdfScreen(
                             Icon(
                                 imageVector = Icons.Default.PictureAsPdf,
                                 contentDescription = null,
-                                tint = Color(0xFF070B14)
+                                tint = Color.White
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "Convert ${imageUris.size} Images to PDF",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                color = Color(0xFF070B14)
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp,
+                                color = Color.White
                             )
                         }
                     }

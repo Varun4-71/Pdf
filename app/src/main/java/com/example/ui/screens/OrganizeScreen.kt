@@ -63,15 +63,21 @@ import com.example.engine.PdfEngine
 import com.example.model.PageItem
 import com.example.model.ProcessState
 import com.example.model.SelectedFile
+import com.example.ui.components.ErrorBanner
 import com.example.ui.components.FilePickerCard
 import com.example.ui.components.GlassTopBar
 import com.example.ui.components.ProcessingCard
 import com.example.ui.components.SuccessCard
-import com.example.ui.theme.CyanAccent
+import com.example.ui.theme.BorderSubtle
+import com.example.ui.theme.DangerRed
+import com.example.ui.theme.DangerSoft
 import com.example.ui.theme.GlassButton
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.MeshBackground
 import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.PrimaryBlue
+import com.example.ui.theme.PrimaryBlueSoft
+import com.example.ui.theme.SurfaceWhite
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -190,7 +196,11 @@ fun OrganizeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
-                                itemsIndexed(pageItems) { index, item ->
+                                itemsIndexed(
+                                    items = pageItems,
+                                    key = { _, item -> item.pageIndex },
+                                    contentType = { _, _ -> "page_card" }
+                                ) { index, item ->
                                     PageCard(
                                         item = item,
                                         bitmap = pageBitmaps[item.pageIndex],
@@ -241,17 +251,10 @@ fun OrganizeScreen(
                             )
                         }
                         is ProcessState.Error -> {
-                            GlassCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                backgroundColor = Color(0x303E1515),
-                                borderColor = Color(0xFFEF4444)
-                            ) {
-                                Text(
-                                    text = "Error: ${state.message}",
-                                    color = Color(0xFFFCA5A5),
-                                    modifier = Modifier.padding(16.dp)
-                                )
-                            }
+                            ErrorBanner(
+                                message = state.message,
+                                onDismiss = { processState = ProcessState.Idle }
+                            )
                         }
                         else -> {}
                     }
@@ -299,14 +302,14 @@ fun OrganizeScreen(
                             Icon(
                                 imageVector = Icons.Default.GridView,
                                 contentDescription = null,
-                                tint = Color(0xFF070B14)
+                                tint = Color.White
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "Export Organized PDF (${pageItems.count { it.isSelected }} Pages)",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                color = Color(0xFF070B14)
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp,
+                                color = Color.White
                             )
                         }
                     }
@@ -333,14 +336,14 @@ private fun PageCard(
     GlassCard(
         modifier = Modifier
             .fillMaxWidth()
-            .height(200.dp),
-        backgroundColor = if (isDeleted) Color(0x353E1515) else Color(0x221E293B),
-        borderColor = if (isDeleted) Color(0x60EF4444) else Color(0x35FFFFFF)
+            .height(228.dp),
+        backgroundColor = if (isDeleted) DangerSoft else SurfaceWhite,
+        borderColor = if (isDeleted) DangerRed.copy(alpha = 0.45f) else BorderSubtle
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(8.dp),
+                .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 2.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             // Header bar of card: Index & Delete
@@ -352,26 +355,23 @@ private fun PageCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0x30FFFFFF))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .background(if (isDeleted) DangerRed.copy(alpha = 0.14f) else PrimaryBlueSoft)
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
                 ) {
                     Text(
                         text = "Page ${item.originalPageNumber}",
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isDeleted) Color(0xFFF87171) else CyanAccent
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isDeleted) DangerRed else PrimaryBlue
                     )
                 }
 
-                IconButton(
-                    onClick = onToggleDelete,
-                    modifier = Modifier.size(24.dp)
-                ) {
+                IconButton(onClick = onToggleDelete) {
                     Icon(
                         imageVector = Icons.Default.Delete,
-                        contentDescription = "Remove page",
-                        tint = if (isDeleted) Color(0xFFEF4444) else TextMuted,
-                        modifier = Modifier.size(16.dp)
+                        contentDescription = if (isDeleted) "Restore page" else "Remove page",
+                        tint = if (isDeleted) DangerRed else TextMuted,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -381,22 +381,23 @@ private fun PageCard(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(vertical = 4.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color.White),
+                    .padding(end = 4.dp, top = 2.dp, bottom = 2.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.White)
+                    .border(1.dp, BorderSubtle, RoundedCornerShape(8.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (bitmap != null) {
                     Image(
                         bitmap = bitmap.asImageBitmap(),
-                        contentDescription = null,
+                        contentDescription = "Page ${item.originalPageNumber} thumbnail",
                         modifier = Modifier
                             .fillMaxSize()
                             .rotate(item.rotationDegrees.toFloat()),
                         contentScale = ContentScale.Fit
                     )
                 } else {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = CyanAccent)
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = PrimaryBlue)
                 }
 
                 if (item.rotationDegrees != 0) {
@@ -405,10 +406,10 @@ private fun PageCard(
                             .align(Alignment.BottomEnd)
                             .padding(4.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(Color(0xCC000000))
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                            .background(Color(0xCC0F172A))
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
                     ) {
-                        Text("${item.rotationDegrees}°", fontSize = 9.sp, color = Color.White)
+                        Text("${item.rotationDegrees}°", fontSize = 9.sp, color = Color.White, fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -421,39 +422,34 @@ private fun PageCard(
             ) {
                 IconButton(
                     onClick = onMoveLeft,
-                    enabled = !isFirst,
-                    modifier = Modifier.size(28.dp)
+                    enabled = !isFirst
                 ) {
                     Icon(
                         imageVector = Icons.Default.ArrowBack,
                         contentDescription = "Move Left",
-                        tint = if (!isFirst) TextPrimary else Color(0x30FFFFFF),
-                        modifier = Modifier.size(16.dp)
+                        tint = if (!isFirst) TextPrimary else BorderSubtle,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
-                IconButton(
-                    onClick = onRotate,
-                    modifier = Modifier.size(28.dp)
-                ) {
+                IconButton(onClick = onRotate) {
                     Icon(
                         imageVector = Icons.Default.RotateRight,
-                        contentDescription = "Rotate 90",
-                        tint = CyanAccent,
-                        modifier = Modifier.size(16.dp)
+                        contentDescription = "Rotate 90 degrees",
+                        tint = PrimaryBlue,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
                 IconButton(
                     onClick = onMoveRight,
-                    enabled = !isLast,
-                    modifier = Modifier.size(28.dp)
+                    enabled = !isLast
                 ) {
                     Icon(
                         imageVector = Icons.Default.ArrowForward,
                         contentDescription = "Move Right",
-                        tint = if (!isLast) TextPrimary else Color(0x30FFFFFF),
-                        modifier = Modifier.size(16.dp)
+                        tint = if (!isLast) TextPrimary else BorderSubtle,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }

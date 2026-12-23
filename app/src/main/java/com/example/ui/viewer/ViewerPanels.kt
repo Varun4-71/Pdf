@@ -99,7 +99,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private val PanelColor = Color(0xFF111827)
+import com.example.ui.theme.SurfaceWhite
 
 /** A sheet that slides up from the bottom over a dimmed page. Tapping outside closes it. */
 @Composable
@@ -108,7 +108,7 @@ fun BottomPanel(title: String, onClose: () -> Unit, content: @Composable ColumnS
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x99000000))
+                .background(Color(0x520F172A))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -121,7 +121,7 @@ fun BottomPanel(title: String, onClose: () -> Unit, content: @Composable ColumnS
                 .fillMaxWidth()
                 .heightIn(max = 580.dp)
                 .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                .background(PanelColor)
+                .background(SurfaceWhite)
                 .pointerInput(Unit) { detectTapGestures { } }
                 .navigationBarsPadding()
         ) {
@@ -395,7 +395,7 @@ fun SearchResultsPanel(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onPick(index) }
-                            .background(if (index == current) Color(0x2238BDF8) else Color.Transparent)
+                            .background(if (index == current) com.example.ui.theme.PrimaryBlueSoft else Color.Transparent)
                             .padding(horizontal = 20.dp, vertical = 10.dp)
                     ) {
                         Text(text = "Page ${hit.page + 1}", color = CyanAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -517,7 +517,7 @@ fun GoToPageDialog(pageCount: Int, onDismiss: () -> Unit, onGo: (Int) -> Unit) {
     val valid = number != null && number >= 1 && number <= pageCount
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PanelColor,
+        containerColor = SurfaceWhite,
         title = { Text("Go to page", color = TextPrimary) },
         text = {
             AppTextField(
@@ -551,7 +551,7 @@ fun PrintDialog(
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PanelColor,
+        containerColor = SurfaceWhite,
         title = { Text("Print", color = TextPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -603,7 +603,7 @@ fun PasswordDialog(wrong: Boolean, onSubmit: (String) -> Unit, onCancel: () -> U
     var password by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onCancel,
-        containerColor = PanelColor,
+        containerColor = SurfaceWhite,
         title = { Text("This PDF is password protected", color = TextPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -618,7 +618,7 @@ fun PasswordDialog(wrong: Boolean, onSubmit: (String) -> Unit, onCancel: () -> U
                         focusedTextColor = TextPrimary,
                         unfocusedTextColor = TextPrimary,
                         focusedBorderColor = CyanAccent,
-                        unfocusedBorderColor = Color(0x40FFFFFF),
+                        unfocusedBorderColor = com.example.ui.theme.BorderStrong,
                         focusedLabelColor = CyanAccent,
                         unfocusedLabelColor = TextMuted,
                         cursorColor = CyanAccent

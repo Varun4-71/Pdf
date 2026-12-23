@@ -53,13 +53,20 @@ import androidx.compose.ui.unit.sp
 import com.example.engine.PdfEngine
 import com.example.model.ProcessState
 import com.example.model.SelectedFile
+import com.example.ui.components.ErrorBanner
 import com.example.ui.components.GlassTopBar
 import com.example.ui.components.ProcessingCard
 import com.example.ui.components.SuccessCard
+import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.CyanAccent
+import com.example.ui.theme.DangerRed
 import com.example.ui.theme.GlassButton
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.MeshBackground
+import com.example.ui.theme.PrimaryBlue
+import com.example.ui.theme.PrimaryBlueSoft
+import com.example.ui.theme.SurfaceSubtle
+import com.example.ui.theme.SurfaceWhite
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -115,8 +122,8 @@ fun MergeScreen(
                             .fillMaxWidth()
                             .testTag("add_pdf_files_card"),
                         onClick = { filePickerLauncher.launch(arrayOf("application/pdf")) },
-                        backgroundColor = Color(0x251E293B),
-                        borderColor = CyanAccent.copy(alpha = 0.5f)
+                        backgroundColor = PrimaryBlueSoft,
+                        borderColor = PrimaryBlue.copy(alpha = 0.35f)
                     ) {
                         Row(
                             modifier = Modifier
@@ -169,7 +176,11 @@ fun MergeScreen(
                         }
                     }
 
-                    itemsIndexed(selectedFiles) { index, item ->
+                    itemsIndexed(
+                        items = selectedFiles,
+                        key = { index, item -> "${item.uri}_$index" },
+                        contentType = { _, _ -> "merge_item" }
+                    ) { index, item ->
                         MergeItemCard(
                             file = item,
                             index = index,
@@ -216,19 +227,11 @@ fun MergeScreen(
                             )
                         }
                         is ProcessState.Error -> {
-                            GlassCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 10.dp),
-                                backgroundColor = Color(0x303E1515),
-                                borderColor = Color(0xFFEF4444)
-                            ) {
-                                Text(
-                                    text = "Error: ${state.message}",
-                                    color = Color(0xFFFCA5A5),
-                                    modifier = Modifier.padding(16.dp)
-                                )
-                            }
+                            ErrorBanner(
+                                message = state.message,
+                                onDismiss = { processState = ProcessState.Idle },
+                                modifier = Modifier.padding(top = 10.dp)
+                            )
                         }
                         else -> {}
                     }
@@ -277,14 +280,14 @@ fun MergeScreen(
                             Icon(
                                 imageVector = Icons.Default.CallMerge,
                                 contentDescription = null,
-                                tint = Color(0xFF070B14)
+                                tint = Color.White
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "Merge ${selectedFiles.size} PDFs",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                color = Color(0xFF070B14)
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp,
+                                color = Color.White
                             )
                         }
                     }
@@ -306,13 +309,13 @@ private fun MergeItemCard(
 ) {
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
-        backgroundColor = Color(0x1C1E293B),
-        borderColor = Color(0x30FFFFFF)
+        backgroundColor = SurfaceWhite,
+        borderColor = BorderSubtle
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Index Pill
@@ -320,14 +323,14 @@ private fun MergeItemCard(
                 modifier = Modifier
                     .size(28.dp)
                     .clip(CircleShape)
-                    .background(Color(0x25FFFFFF)),
+                    .background(PrimaryBlueSoft),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "${index + 1}",
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
-                    color = CyanAccent
+                    color = PrimaryBlue
                 )
             }
 
@@ -354,39 +357,34 @@ private fun MergeItemCard(
             // Move Up/Down Controls
             IconButton(
                 onClick = onMoveUp,
-                enabled = !isFirst,
-                modifier = Modifier.size(32.dp)
+                enabled = !isFirst
             ) {
                 Icon(
                     imageVector = Icons.Default.ArrowUpward,
                     contentDescription = "Move Up",
-                    tint = if (!isFirst) TextSecondary else Color(0x30FFFFFF),
-                    modifier = Modifier.size(18.dp)
+                    tint = if (!isFirst) TextSecondary else BorderSubtle,
+                    modifier = Modifier.size(19.dp)
                 )
             }
 
             IconButton(
                 onClick = onMoveDown,
-                enabled = !isLast,
-                modifier = Modifier.size(32.dp)
+                enabled = !isLast
             ) {
                 Icon(
                     imageVector = Icons.Default.ArrowDownward,
                     contentDescription = "Move Down",
-                    tint = if (!isLast) TextSecondary else Color(0x30FFFFFF),
-                    modifier = Modifier.size(18.dp)
+                    tint = if (!isLast) TextSecondary else BorderSubtle,
+                    modifier = Modifier.size(19.dp)
                 )
             }
 
-            IconButton(
-                onClick = onRemove,
-                modifier = Modifier.size(32.dp)
-            ) {
+            IconButton(onClick = onRemove) {
                 Icon(
                     imageVector = Icons.Default.Delete,
                     contentDescription = "Remove",
-                    tint = Color(0xFFF87171),
-                    modifier = Modifier.size(18.dp)
+                    tint = DangerRed,
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }

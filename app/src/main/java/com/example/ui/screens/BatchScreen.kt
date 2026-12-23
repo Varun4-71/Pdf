@@ -255,7 +255,7 @@ fun BatchScreen(onBack: () -> Unit) {
                         progress = { batch.overallProgress },
                         modifier = Modifier.fillMaxWidth(),
                         color = CyanAccent,
-                        trackColor = Color(0x30FFFFFF)
+                        trackColor = com.example.ui.theme.BorderSubtle
                     )
                     Text(
                         text = batch.doneCount.toString() + " of " + batch.jobs.size + " done" +

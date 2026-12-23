@@ -31,30 +31,34 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -80,21 +84,28 @@ import com.example.engine.OutputFile
 import com.example.engine.PdfEngine
 import com.example.model.ProcessState
 import com.example.model.SelectedFile
-import com.example.ui.theme.CyanAccent
+import com.example.ui.theme.BorderStrong
+import com.example.ui.theme.BorderSubtle
+import com.example.ui.theme.DangerRed
+import com.example.ui.theme.DangerSoft
 import com.example.ui.theme.GlassButton
 import com.example.ui.theme.GlassCard
+import com.example.ui.theme.InkMuted
+import com.example.ui.theme.InkPrimary
+import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.MeshBackground
-import com.example.ui.theme.RadiantRose
-import com.example.ui.theme.SoftEmerald
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.PrimaryBlue
+import com.example.ui.theme.PrimaryBlueSoft
+import com.example.ui.theme.SuccessGreen
+import com.example.ui.theme.SuccessSoft
+import com.example.ui.theme.SurfaceSubtle
+import com.example.ui.theme.SurfaceWhite
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Standard layout for every tool screen: glass top bar, scrolling content, optional pinned action. */
+/** Clean layout frame for every tool screen: crisp header, airy scrolling canvas, optional pinned footer action. */
 @Composable
 fun ToolScreenFrame(
     title: String,
@@ -111,19 +122,24 @@ fun ToolScreenFrame(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 content()
             }
             if (bottomBar != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
-                ) {
-                    bottomBar()
+                Surface(color = SurfaceWhite) {
+                    Column {
+                        HorizontalDivider(color = BorderSubtle)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            bottomBar()
+                        }
+                    }
                 }
             } else {
                 Spacer(modifier = Modifier.navigationBarsPadding())
@@ -132,7 +148,7 @@ fun ToolScreenFrame(
     }
 }
 
-/** Like [ToolScreenFrame] but with an ordinary scrolling column, so option state is never discarded. */
+/** Ordinary scrolling column frame for screens whose option state should remain composed. */
 @Composable
 fun ScrollFrame(
     title: String,
@@ -149,8 +165,8 @@ fun ScrollFrame(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
-                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 content()
             }
@@ -164,7 +180,12 @@ fun SectionCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    GlassCard(modifier = modifier.fillMaxWidth()) {
+    GlassCard(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        backgroundColor = SurfaceWhite,
+        borderColor = BorderSubtle
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -172,7 +193,14 @@ fun SectionCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (title != null) {
-                Text(text = title, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        color = InkPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                )
             }
             content()
         }
@@ -181,7 +209,14 @@ fun SectionCard(
 
 @Composable
 fun HelperText(text: String, modifier: Modifier = Modifier) {
-    Text(text = text, color = TextMuted, fontSize = 12.sp, lineHeight = 17.sp, modifier = modifier)
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall.copy(
+            color = InkMuted,
+            lineHeight = 17.sp
+        ),
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -200,17 +235,29 @@ fun ChoiceChips(
             val shape = RoundedCornerShape(50)
             Box(
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .clip(shape)
-                    .background(if (selected) CyanAccent.copy(alpha = 0.22f) else Color(0x14FFFFFF))
-                    .border(1.dp, if (selected) CyanAccent else Color(0x30FFFFFF), shape)
-                    .selectable(selected = selected, onClick = { onSelect(index) }, role = Role.RadioButton)
-                    .padding(horizontal = 14.dp, vertical = 9.dp)
+                    .background(if (selected) PrimaryBlueSoft else SurfaceSubtle)
+                    .border(
+                        width = 1.dp,
+                        color = if (selected) PrimaryBlue else BorderSubtle,
+                        shape = shape
+                    )
+                    .selectable(
+                        selected = selected,
+                        onClick = { onSelect(index) },
+                        role = Role.RadioButton
+                    )
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = label,
-                    color = if (selected) TextPrimary else TextSecondary,
-                    fontSize = 13.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                    color = if (selected) PrimaryBlue else InkSecondary,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                    )
                 )
             }
         }
@@ -227,9 +274,24 @@ fun LabeledSlider(
     steps: Int = 0
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(text = label, color = TextSecondary, fontSize = 13.sp)
-            Text(text = valueText, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(text = label, color = InkSecondary, style = MaterialTheme.typography.bodyMedium)
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(PrimaryBlueSoft)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = valueText,
+                    color = PrimaryBlue,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                )
+            }
         }
         Slider(
             value = value,
@@ -237,9 +299,9 @@ fun LabeledSlider(
             valueRange = valueRange,
             steps = steps,
             colors = SliderDefaults.colors(
-                thumbColor = CyanAccent,
-                activeTrackColor = CyanAccent,
-                inactiveTrackColor = Color(0x30FFFFFF)
+                thumbColor = PrimaryBlue,
+                activeTrackColor = PrimaryBlue,
+                inactiveTrackColor = BorderSubtle
             )
         )
     }
@@ -249,12 +311,13 @@ fun LabeledSlider(
 fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, description: String? = null) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = label, color = TextPrimary, fontSize = 14.sp)
+            Text(text = label, color = InkPrimary, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
             if (description != null) {
-                Text(text = description, color = TextMuted, fontSize = 12.sp, lineHeight = 16.sp)
+                Text(text = description, color = InkMuted, style = MaterialTheme.typography.bodySmall)
             }
         }
         Switch(
@@ -262,9 +325,10 @@ fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, desc
             onCheckedChange = onChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
-                checkedTrackColor = CyanAccent,
-                uncheckedThumbColor = TextMuted,
-                uncheckedTrackColor = Color(0x30FFFFFF)
+                checkedTrackColor = PrimaryBlue,
+                uncheckedThumbColor = InkMuted,
+                uncheckedTrackColor = SurfaceSubtle,
+                uncheckedBorderColor = BorderStrong
             )
         )
     }
@@ -290,17 +354,19 @@ fun AppTextField(
         minLines = minLines,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = TextPrimary,
-            unfocusedTextColor = TextPrimary,
-            focusedBorderColor = CyanAccent,
-            unfocusedBorderColor = Color(0x40FFFFFF),
-            focusedLabelColor = CyanAccent,
-            unfocusedLabelColor = TextMuted,
-            cursorColor = CyanAccent,
-            focusedPlaceholderColor = TextMuted,
-            unfocusedPlaceholderColor = TextMuted
+            focusedTextColor = InkPrimary,
+            unfocusedTextColor = InkPrimary,
+            focusedBorderColor = PrimaryBlue,
+            unfocusedBorderColor = BorderStrong,
+            focusedContainerColor = SurfaceWhite,
+            unfocusedContainerColor = SurfaceWhite,
+            focusedLabelColor = PrimaryBlue,
+            unfocusedLabelColor = InkMuted,
+            cursorColor = PrimaryBlue,
+            focusedPlaceholderColor = InkMuted,
+            unfocusedPlaceholderColor = InkMuted
         )
     )
 }
@@ -314,11 +380,16 @@ fun PrimaryButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val contentColor = when {
+        isPrimary -> com.example.ui.theme.OnPrimary
+        enabled -> InkPrimary
+        else -> InkMuted
+    }
     GlassButton(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
-            .height(54.dp),
+            .height(52.dp),
         enabled = enabled,
         isPrimary = isPrimary
     ) {
@@ -328,9 +399,18 @@ fun PrimaryButton(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (icon != null) {
-                Icon(imageVector = icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(19.dp)
+                )
             }
-            Text(text = text, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = text,
+                color = contentColor,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp)
+            )
         }
     }
 }
@@ -339,31 +419,46 @@ fun PrimaryButton(
 fun ErrorBanner(message: String, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     GlassCard(
         modifier = modifier.fillMaxWidth(),
-        backgroundColor = Color(0x26F43F5E),
-        borderColor = RadiantRose.copy(alpha = 0.6f)
+        backgroundColor = DangerSoft,
+        borderColor = DangerRed.copy(alpha = 0.25f),
+        shape = RoundedCornerShape(14.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(imageVector = Icons.Default.ErrorOutline, contentDescription = null, tint = RadiantRose)
-            Text(text = message, color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.weight(1f))
+            Icon(
+                imageVector = Icons.Rounded.ErrorOutline,
+                contentDescription = null,
+                tint = DangerRed,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = message,
+                color = InkPrimary,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                modifier = Modifier.weight(1f)
+            )
             IconButton(onClick = onDismiss) {
-                Icon(imageVector = Icons.Default.Close, contentDescription = "Dismiss", tint = TextSecondary)
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Dismiss error",
+                    tint = InkSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }
 }
 
-/** Shows progress, the single-file result card, or an error for a [ProcessState]. */
+/** Shows progress, single-file result card, or an error for a [ProcessState]. */
 @Composable
 fun ProcessStatus(state: ProcessState, onReset: () -> Unit, modifier: Modifier = Modifier) {
     when (state) {
-        is ProcessState.Idle -> {
-        }
+        is ProcessState.Idle -> {}
         is ProcessState.Processing -> ProcessingCard(progress = state.progress, message = state.message, modifier = modifier)
         is ProcessState.Success -> SuccessCard(state = state, onReset = onReset, modifier = modifier)
         is ProcessState.Error -> ErrorBanner(message = state.message, onDismiss = onReset, modifier = modifier)
@@ -395,7 +490,7 @@ fun OutputFilesCard(
             scope.launch {
                 message = try {
                     val saved = FolderSaver.saveAll(context, tree, outputs)
-                    "Saved $saved of ${outputs.size} files to the folder you chose."
+                    "Saved $saved of ${outputs.size} files to your selected folder."
                 } catch (e: Exception) {
                     "Could not save: " + (e.localizedMessage ?: "unknown error")
                 }
@@ -404,8 +499,9 @@ fun OutputFilesCard(
     }
     GlassCard(
         modifier = modifier.fillMaxWidth(),
-        backgroundColor = Color(0x2610B981),
-        borderColor = SoftEmerald.copy(alpha = 0.6f)
+        backgroundColor = SurfaceWhite,
+        borderColor = SuccessGreen.copy(alpha = 0.35f),
+        shape = RoundedCornerShape(16.dp)
     ) {
         Column(
             modifier = Modifier
@@ -414,54 +510,85 @@ fun OutputFilesCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(imageVector = Icons.Default.CheckCircle, contentDescription = null, tint = SoftEmerald)
-                Text(text = title, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SuccessSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(imageVector = Icons.Rounded.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(20.dp))
+                }
+                Text(
+                    text = title,
+                    color = InkPrimary,
+                    style = MaterialTheme.typography.titleMedium
+                )
             }
             val shown = outputs.take(8)
             for (item in shown) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(imageVector = Icons.Default.Description, contentDescription = null, tint = TextMuted, modifier = Modifier.size(18.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SurfaceSubtle)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(imageVector = Icons.Rounded.Description, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(18.dp))
                     Text(
                         text = item.name,
-                        color = TextSecondary,
-                        fontSize = 13.sp,
+                        color = InkPrimary,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Text(text = PdfEngine.formatFileSize(item.file.length()), color = TextMuted, fontSize = 12.sp)
+                    Text(text = PdfEngine.formatFileSize(item.file.length()), color = InkMuted, style = MaterialTheme.typography.bodySmall)
                 }
             }
             if (outputs.size > shown.size) {
-                Text(text = "and ${outputs.size - shown.size} more", color = TextMuted, fontSize = 12.sp)
+                Text(text = "and ${outputs.size - shown.size} more files", color = InkMuted, style = MaterialTheme.typography.bodySmall)
             }
             val note = message
             if (note != null) {
-                Text(text = note, color = SoftEmerald, fontSize = 13.sp)
+                Text(
+                    text = note,
+                    color = SuccessGreen,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 PrimaryButton(
-                    text = "Save to folder",
-                    icon = Icons.Default.FolderOpen,
+                    text = "Save folder",
+                    icon = Icons.Rounded.FolderOpen,
                     modifier = Modifier.weight(1f),
                     onClick = { folderLauncher.launch(null) }
                 )
                 PrimaryButton(
                     text = "Share",
-                    icon = Icons.Default.Share,
+                    icon = Icons.Rounded.Share,
                     isPrimary = false,
                     modifier = Modifier.weight(1f),
                     onClick = { shareAll(context, outputs) }
                 )
             }
-            Text(
-                text = "Start over",
-                color = CyanAccent,
-                fontSize = 14.sp,
+            Box(
                 modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
                     .clickable(onClick = onReset)
-                    .padding(vertical = 6.dp)
-            )
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Start over",
+                    color = PrimaryBlue,
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
         }
     }
 }
@@ -532,7 +659,7 @@ fun rememberSingleFilePicker(mimeTypes: Array<String>, onPicked: (Uri) -> Unit):
 
 // -------------------------------------------------------------------- list rows and thumbnails
 
-/** A file in a list, with optional remove and reorder controls. */
+/** Clean file list row with optional remove and reorder actions. */
 @Composable
 fun FileRow(
     name: String,
@@ -546,30 +673,51 @@ fun FileRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0x14FFFFFF))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(SurfaceSubtle)
+            .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+            .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(22.dp))
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(SurfaceWhite),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(imageVector = icon, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(18.dp))
+        }
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = name, color = TextPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(text = detail, color = TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                text = name,
+                color = InkPrimary,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = detail,
+                color = InkMuted,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         if (onMoveUp != null) {
-            IconButton(onClick = onMoveUp, modifier = Modifier.size(36.dp)) {
-                Icon(imageVector = Icons.Default.ArrowUpward, contentDescription = "Move up", tint = TextSecondary, modifier = Modifier.size(18.dp))
+            IconButton(onClick = onMoveUp) {
+                Icon(imageVector = Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = InkSecondary, modifier = Modifier.size(18.dp))
             }
         }
         if (onMoveDown != null) {
-            IconButton(onClick = onMoveDown, modifier = Modifier.size(36.dp)) {
-                Icon(imageVector = Icons.Default.ArrowDownward, contentDescription = "Move down", tint = TextSecondary, modifier = Modifier.size(18.dp))
+            IconButton(onClick = onMoveDown) {
+                Icon(imageVector = Icons.Rounded.ArrowDownward, contentDescription = "Move down", tint = InkSecondary, modifier = Modifier.size(18.dp))
             }
         }
         if (onRemove != null) {
-            IconButton(onClick = onRemove, modifier = Modifier.size(36.dp)) {
-                Icon(imageVector = Icons.Default.Close, contentDescription = "Remove", tint = TextSecondary, modifier = Modifier.size(18.dp))
+            IconButton(onClick = onRemove) {
+                Icon(imageVector = Icons.Rounded.Close, contentDescription = "Remove", tint = InkSecondary, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -603,11 +751,14 @@ fun PdfThumbnail(
         if (bitmap == null) {
             val base = PdfEngine.renderPageThumbnailFromFile(file, pageIndex, widthPx)
             if (base != null) {
-                var result: Bitmap = base
-                if (turn != 0) {
-                    val m = Matrix()
-                    m.postRotate(turn.toFloat())
-                    result = Bitmap.createBitmap(base, 0, 0, base.width, base.height, m, true)
+                val result: Bitmap = if (turn != 0) {
+                    withContext(Dispatchers.Default) {
+                        val m = Matrix()
+                        m.postRotate(turn.toFloat())
+                        Bitmap.createBitmap(base, 0, 0, base.width, base.height, m, true)
+                    }
+                } else {
+                    base
                 }
                 ThumbCache.put(key, result)
                 bitmap = result
@@ -617,14 +768,15 @@ fun PdfThumbnail(
     Box(modifier = modifier.background(Color.White), contentAlignment = Alignment.Center) {
         val shown = bitmap
         if (shown != null) {
+            val imageBitmap = remember(shown) { shown.asImageBitmap() }
             Image(
-                bitmap = shown.asImageBitmap(),
+                bitmap = imageBitmap,
                 contentDescription = "Page ${pageIndex + 1}",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = CyanAccent)
+            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = PrimaryBlue)
         }
     }
 }

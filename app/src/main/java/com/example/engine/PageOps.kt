@@ -247,7 +247,9 @@ object PageOps {
                     val label = if (group.size == 1) {
                         "page" + (group[0] + 1)
                     } else {
-                        "pages" + (group.minOrNull()!! + 1) + "-" + (group.maxOrNull()!! + 1)
+                        val minPage = (group.minOrNull() ?: group[0]) + 1
+                        val maxPage = (group.maxOrNull() ?: group[0]) + 1
+                        "pages${minPage}-${maxPage}"
                     }
                     val file = FileUtils.newFile(context, "${baseName}_$label", "pdf")
                     doc.save(file)

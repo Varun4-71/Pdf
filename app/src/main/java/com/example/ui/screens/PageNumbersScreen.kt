@@ -46,18 +46,25 @@ import com.example.model.PageNumberFormat
 import com.example.model.PageNumberPosition
 import com.example.model.ProcessState
 import com.example.model.SelectedFile
+import androidx.compose.material3.minimumInteractiveComponentSize
+import com.example.ui.components.ErrorBanner
 import com.example.ui.components.FilePickerCard
 import com.example.ui.components.GlassTopBar
 import com.example.ui.components.ProcessingCard
 import com.example.ui.components.SuccessCard
-import com.example.ui.theme.CyanAccent
-import com.example.ui.theme.ElectricViolet
+import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.GlassButton
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.MeshBackground
+import com.example.ui.theme.PrimaryBlue
+import com.example.ui.theme.PrimaryBlueSoft
+import com.example.ui.theme.SurfaceSubtle
+import com.example.ui.theme.SurfaceWhite
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.VioletAccent
+import com.example.ui.theme.VioletSoft
 import kotlinx.coroutines.launch
 
 @Composable
@@ -122,8 +129,8 @@ fun PageNumbersScreen(
                         // Stamp Configuration Card
                         GlassCard(
                             modifier = Modifier.fillMaxWidth(),
-                            backgroundColor = Color(0x221E293B),
-                            borderColor = ElectricViolet.copy(alpha = 0.4f)
+                            backgroundColor = SurfaceWhite,
+                            borderColor = BorderSubtle
                         ) {
                             Column(
                                 modifier = Modifier
@@ -146,11 +153,12 @@ fun PageNumbersScreen(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(if (isSel) ElectricViolet.copy(0.25f) else Color(0x12FFFFFF))
-                                                .border(1.dp, if (isSel) ElectricViolet else Color(0x20FFFFFF), RoundedCornerShape(8.dp))
+                                                .minimumInteractiveComponentSize()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(if (isSel) VioletSoft else SurfaceSubtle)
+                                                .border(1.dp, if (isSel) VioletAccent else BorderSubtle, RoundedCornerShape(10.dp))
                                                 .clickable { selectedFormat = fmt }
-                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
@@ -163,7 +171,7 @@ fun PageNumbersScreen(
                                             Text(
                                                 text = "Preview: ${fmt.preview}",
                                                 fontSize = 11.sp,
-                                                color = if (isSel) ElectricViolet else TextMuted
+                                                color = if (isSel) VioletAccent else TextMuted
                                             )
                                         }
                                     }
@@ -213,8 +221,8 @@ fun PageNumbersScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(Color(0x15FFFFFF))
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(SurfaceSubtle)
                                         .padding(12.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
@@ -238,17 +246,19 @@ fun PageNumbersScreen(
                                             val isSel = startFromPage == pageNum
                                             Box(
                                                 modifier = Modifier
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .background(if (isSel) ElectricViolet.copy(0.3f) else Color(0x20FFFFFF))
-                                                    .border(1.dp, if (isSel) ElectricViolet else Color.Transparent, RoundedCornerShape(6.dp))
+                                                    .minimumInteractiveComponentSize()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(if (isSel) VioletSoft else SurfaceWhite)
+                                                    .border(1.dp, if (isSel) VioletAccent else BorderSubtle, RoundedCornerShape(8.dp))
                                                     .clickable { startFromPage = pageNum }
-                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
                                                     text = if (pageNum == 1) "Page 1" else "Page 2",
                                                     fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (isSel) TextPrimary else TextSecondary
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (isSel) VioletAccent else TextSecondary
                                                 )
                                             }
                                         }
@@ -272,17 +282,10 @@ fun PageNumbersScreen(
                             )
                         }
                         is ProcessState.Error -> {
-                            GlassCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                backgroundColor = Color(0x303E1515),
-                                borderColor = Color(0xFFEF4444)
-                            ) {
-                                Text(
-                                    text = "Error: ${state.message}",
-                                    color = Color(0xFFFCA5A5),
-                                    modifier = Modifier.padding(16.dp)
-                                )
-                            }
+                            ErrorBanner(
+                                message = state.message,
+                                onDismiss = { processState = ProcessState.Idle }
+                            )
                         }
                         else -> {}
                     }
@@ -331,14 +334,14 @@ fun PageNumbersScreen(
                             Icon(
                                 imageVector = Icons.Default.FormatListNumbered,
                                 contentDescription = null,
-                                tint = Color(0xFF070B14)
+                                tint = Color.White
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "Stamp Page Numbers",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                color = Color(0xFF070B14)
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp,
+                                color = Color.White
                             )
                         }
                     }
@@ -366,9 +369,10 @@ private fun PositionChip(
 
     Box(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(8.dp))
-            .background(if (isSelected) ElectricViolet.copy(0.3f) else Color(0x12FFFFFF))
-            .border(1.dp, if (isSelected) ElectricViolet else Color(0x20FFFFFF), RoundedCornerShape(8.dp))
+            .background(if (isSelected) VioletSoft else SurfaceSubtle)
+            .border(1.dp, if (isSelected) VioletAccent else BorderSubtle, RoundedCornerShape(8.dp))
             .clickable(onClick = onSelect)
             .padding(vertical = 8.dp),
         contentAlignment = Alignment.Center
@@ -376,8 +380,8 @@ private fun PositionChip(
         Text(
             text = shortName,
             fontSize = 11.sp,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            color = if (isSelected) TextPrimary else TextSecondary
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (isSelected) VioletAccent else TextSecondary
         )
     }
 }

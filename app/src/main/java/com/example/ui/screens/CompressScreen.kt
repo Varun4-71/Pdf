@@ -47,15 +47,19 @@ import com.example.engine.PdfEngine
 import com.example.model.CompressionLevel
 import com.example.model.ProcessState
 import com.example.model.SelectedFile
+import com.example.ui.components.ErrorBanner
 import com.example.ui.components.FilePickerCard
 import com.example.ui.components.GlassTopBar
 import com.example.ui.components.ProcessingCard
 import com.example.ui.components.SuccessCard
-import com.example.ui.theme.CyanAccent
+import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.GlassButton
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.MeshBackground
 import com.example.ui.theme.SoftEmerald
+import com.example.ui.theme.SuccessSoft
+import com.example.ui.theme.SurfaceSubtle
+import com.example.ui.theme.SurfaceWhite
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -121,8 +125,8 @@ fun CompressScreen(
                         // Compression presets
                         GlassCard(
                             modifier = Modifier.fillMaxWidth(),
-                            backgroundColor = Color(0x221E293B),
-                            borderColor = SoftEmerald.copy(alpha = 0.4f)
+                            backgroundColor = SurfaceWhite,
+                            borderColor = BorderSubtle
                         ) {
                             Column(
                                 modifier = Modifier
@@ -145,10 +149,10 @@ fun CompressScreen(
                                             .fillMaxWidth()
                                             .padding(vertical = 4.dp)
                                             .clip(RoundedCornerShape(12.dp))
-                                            .background(if (isSelected) SoftEmerald.copy(alpha = 0.15f) else Color(0x10FFFFFF))
+                                            .background(if (isSelected) SuccessSoft else SurfaceSubtle)
                                             .border(
                                                 1.dp,
-                                                if (isSelected) SoftEmerald else Color(0x20FFFFFF),
+                                                if (isSelected) SoftEmerald else BorderSubtle,
                                                 RoundedCornerShape(12.dp)
                                             )
                                             .clickable { selectedLevel = level }
@@ -198,17 +202,10 @@ fun CompressScreen(
                             )
                         }
                         is ProcessState.Error -> {
-                            GlassCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                backgroundColor = Color(0x303E1515),
-                                borderColor = Color(0xFFEF4444)
-                            ) {
-                                Text(
-                                    text = "Error: ${state.message}",
-                                    color = Color(0xFFFCA5A5),
-                                    modifier = Modifier.padding(16.dp)
-                                )
-                            }
+                            ErrorBanner(
+                                message = state.message,
+                                onDismiss = { processState = ProcessState.Idle }
+                            )
                         }
                         else -> {}
                     }
@@ -267,14 +264,14 @@ fun CompressScreen(
                             Icon(
                                 imageVector = Icons.Default.Compress,
                                 contentDescription = null,
-                                tint = Color(0xFF070B14)
+                                tint = Color.White
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "Compress PDF (${selectedLevel.title.split(" ")[0]})",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                color = Color(0xFF070B14)
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp,
+                                color = Color.White
                             )
                         }
                     }

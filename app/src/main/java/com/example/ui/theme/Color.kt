@@ -1,32 +1,353 @@
 package com.example.ui.theme
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.example.engine.AppThemePreset
 
-// Futuristic Glassmorphism Dark Palette
-val DeepObsidian = Color(0xFF070B14)
-val DarkNavy = Color(0xFF0C1322)
-val DeepViolet = Color(0xFF14112E)
-val CardGlassBg = Color(0x1AFFFFFF)
-val CardGlassBorder = Color(0x33FFFFFF)
-val CardGlassHighlight = Color(0x66FFFFFF)
+@Immutable
+data class AppPalette(
+    val isDark: Boolean,
+    val appBackground: Color,
+    val surfaceWhite: Color,
+    val surfaceSubtle: Color,
+    val surfaceElevated: Color,
+    val borderSubtle: Color,
+    val borderStrong: Color,
+    val primaryBlue: Color,
+    val primaryBlueDark: Color,
+    val primaryBlueSoft: Color,
+    val onPrimary: Color,
+    val pdfRed: Color,
+    val pdfRedSoft: Color,
+    val indigoAccent: Color,
+    val indigoSoft: Color,
+    val violetAccent: Color,
+    val violetSoft: Color,
+    val successGreen: Color,
+    val successSoft: Color,
+    val warningAmber: Color,
+    val warningSoft: Color,
+    val dangerRed: Color,
+    val dangerSoft: Color,
+    val tealAccent: Color,
+    val tealSoft: Color,
+    val slateAccent: Color,
+    val slateSoft: Color,
+    val inkPrimary: Color,
+    val inkSecondary: Color,
+    val inkMuted: Color,
+    val glassSurfaceDark: Color
+)
 
-// Accent Glowing Colors
-val NeonCyan = Color(0xFF00F2FE)
-val CyanAccent = Color(0xFF38BDF8)
-val NeonPurple = Color(0xFF8B5CF6)
-val ElectricViolet = Color(0xFFA855F7)
-val GlowBlue = Color(0xFF3B82F6)
-val SoftEmerald = Color(0xFF10B981)
-val WarmAmber = Color(0xFFF59E0B)
-val RadiantRose = Color(0xFFF43F5E)
+fun buildPalette(preset: AppThemePreset, isDark: Boolean): AppPalette {
+    return if (!isDark) {
+        val (bg, surface, subtle, elevated, border, borderStrong) = when (preset) {
+            AppThemePreset.COBALT -> SurfaceTokens(
+                Color(0xFFF7F8FA), Color(0xFFFFFFFF), Color(0xFFF1F5F9),
+                Color(0xFFFAFBFD), Color(0xFFE5E9F0), Color(0xFFCBD5E1)
+            )
+            AppThemePreset.EMERALD -> SurfaceTokens(
+                Color(0xFFF4F9F7), Color(0xFFFFFFFF), Color(0xFFECF4F0),
+                Color(0xFFF8FCFA), Color(0xFFDCEAE4), Color(0xFFBFD5CB)
+            )
+            AppThemePreset.INDIGO -> SurfaceTokens(
+                Color(0xFFF5F6FB), Color(0xFFFFFFFF), Color(0xFFECEFF8),
+                Color(0xFFF9FAFE), Color(0xFFE0E4F2), Color(0xFFC5CCE3)
+            )
+            AppThemePreset.AMBER -> SurfaceTokens(
+                Color(0xFFFAF8F4), Color(0xFFFFFFFF), Color(0xFFF4EFE6),
+                Color(0xFFFDFBF8), Color(0xFFECE4D6), Color(0xFFD7CBB5)
+            )
+            AppThemePreset.ROSE -> SurfaceTokens(
+                Color(0xFFFAF6F7), Color(0xFFFFFFFF), Color(0xFFF5ECEF),
+                Color(0xFFFDF9FA), Color(0xFFEEE0E5), Color(0xFFD9C3CB)
+            )
+            AppThemePreset.SLATE -> SurfaceTokens(
+                Color(0xFFF6F7F9), Color(0xFFFFFFFF), Color(0xFFEDF0F4),
+                Color(0xFFFAFBFD), Color(0xFFE2E6EC), Color(0xFFC8CFD9)
+            )
+        }
+        val (primary, primaryDark, primarySoft, onPrimary) = when (preset) {
+            AppThemePreset.COBALT -> PrimaryTokens(Color(0xFF2563EB), Color(0xFF1D4ED8), Color(0xFFEFF6FF), Color.White)
+            AppThemePreset.EMERALD -> PrimaryTokens(Color(0xFF059669), Color(0xFF047857), Color(0xFFECFDF5), Color.White)
+            AppThemePreset.INDIGO -> PrimaryTokens(Color(0xFF4F46E5), Color(0xFF4338CA), Color(0xFFEEF2FF), Color.White)
+            AppThemePreset.AMBER -> PrimaryTokens(Color(0xFFB45309), Color(0xFF92400E), Color(0xFFFFFBEB), Color.White)
+            AppThemePreset.ROSE -> PrimaryTokens(Color(0xFFE11D48), Color(0xFFBE123C), Color(0xFFFFF1F2), Color.White)
+            AppThemePreset.SLATE -> PrimaryTokens(Color(0xFF334155), Color(0xFF1E293B), Color(0xFFF1F5F9), Color.White)
+        }
+        AppPalette(
+            isDark = false,
+            appBackground = bg,
+            surfaceWhite = surface,
+            surfaceSubtle = subtle,
+            surfaceElevated = elevated,
+            borderSubtle = border,
+            borderStrong = borderStrong,
+            primaryBlue = primary,
+            primaryBlueDark = primaryDark,
+            primaryBlueSoft = primarySoft,
+            onPrimary = onPrimary,
+            pdfRed = Color(0xFFDC2626),
+            pdfRedSoft = Color(0xFFFEF2F2),
+            indigoAccent = Color(0xFF4F46E5),
+            indigoSoft = Color(0xFFEEF2FF),
+            violetAccent = Color(0xFF7C3AED),
+            violetSoft = Color(0xFFF5F3FF),
+            successGreen = Color(0xFF059669),
+            successSoft = Color(0xFFECFDF5),
+            warningAmber = Color(0xFFD97706),
+            warningSoft = Color(0xFFFFFBEB),
+            dangerRed = Color(0xFFDC2626),
+            dangerSoft = Color(0xFFFEF2F2),
+            tealAccent = Color(0xFF0D9488),
+            tealSoft = Color(0xFFF0FDFA),
+            slateAccent = Color(0xFF334155),
+            slateSoft = Color(0xFFF1F5F9),
+            inkPrimary = Color(0xFF0F172A),
+            inkSecondary = Color(0xFF475569),
+            inkMuted = Color(0xFF64748B),
+            glassSurfaceDark = Color(0xFFE8EDF5)
+        )
+    } else {
+        val (bg, surface, subtle, elevated, border, borderStrong) = when (preset) {
+            AppThemePreset.COBALT -> SurfaceTokens(
+                Color(0xFF0B1120), Color(0xFF131C2E), Color(0xFF1B263B),
+                Color(0xFF101829), Color(0xFF233047), Color(0xFF33435E)
+            )
+            AppThemePreset.EMERALD -> SurfaceTokens(
+                Color(0xFF091412), Color(0xFF11201C), Color(0xFF182C26),
+                Color(0xFF0D1A17), Color(0xFF223B34), Color(0xFF315249)
+            )
+            AppThemePreset.INDIGO -> SurfaceTokens(
+                Color(0xFF0C1021), Color(0xFF151A30), Color(0xFF1E2542),
+                Color(0xFF101528), Color(0xFF283054), Color(0xFF3A446E)
+            )
+            AppThemePreset.AMBER -> SurfaceTokens(
+                Color(0xFF14110E), Color(0xFF1E1A15), Color(0xFF29231C),
+                Color(0xFF191511), Color(0xFF362E25), Color(0xFF4A3F32)
+            )
+            AppThemePreset.ROSE -> SurfaceTokens(
+                Color(0xFF160E12), Color(0xFF22161C), Color(0xFF2E1E26),
+                Color(0xFF1C1217), Color(0xFF3C2832), Color(0xFF523644)
+            )
+            AppThemePreset.SLATE -> SurfaceTokens(
+                Color(0xFF0F1115), Color(0xFF181B21), Color(0xFF22262E),
+                Color(0xFF13161B), Color(0xFF2B303A), Color(0xFF3E4552)
+            )
+        }
+        val (primary, primaryDark, primarySoft, onPrimary) = when (preset) {
+            AppThemePreset.COBALT -> PrimaryTokens(Color(0xFF3B82F6), Color(0xFF2563EB), Color(0xFF172554), Color.White)
+            AppThemePreset.EMERALD -> PrimaryTokens(Color(0xFF10B981), Color(0xFF059669), Color(0xFF064E3B), Color.White)
+            AppThemePreset.INDIGO -> PrimaryTokens(Color(0xFF6366F1), Color(0xFF4F46E5), Color(0xFF1E1B4B), Color.White)
+            AppThemePreset.AMBER -> PrimaryTokens(Color(0xFFF59E0B), Color(0xFFD97706), Color(0xFF451A03), Color(0xFF1C1917))
+            AppThemePreset.ROSE -> PrimaryTokens(Color(0xFFF43F5E), Color(0xFFE11D48), Color(0xFF4C0519), Color.White)
+            AppThemePreset.SLATE -> PrimaryTokens(Color(0xFF94A3B8), Color(0xFF64748B), Color(0xFF1E293B), Color(0xFF0F172A))
+        }
+        AppPalette(
+            isDark = true,
+            appBackground = bg,
+            surfaceWhite = surface,
+            surfaceSubtle = subtle,
+            surfaceElevated = elevated,
+            borderSubtle = border,
+            borderStrong = borderStrong,
+            primaryBlue = primary,
+            primaryBlueDark = primaryDark,
+            primaryBlueSoft = primarySoft,
+            onPrimary = onPrimary,
+            pdfRed = Color(0xFFF87171),
+            pdfRedSoft = Color(0xFF3F1518),
+            indigoAccent = Color(0xFF818CF8),
+            indigoSoft = Color(0xFF1E1F47),
+            violetAccent = Color(0xFFA78BFA),
+            violetSoft = Color(0xFF281C45),
+            successGreen = Color(0xFF34D399),
+            successSoft = Color(0xFF0C3128),
+            warningAmber = Color(0xFFFBBF24),
+            warningSoft = Color(0xFF3B2809),
+            dangerRed = Color(0xFFF87171),
+            dangerSoft = Color(0xFF3F1518),
+            tealAccent = Color(0xFF2DD4BF),
+            tealSoft = Color(0xFF0D2F2D),
+            slateAccent = Color(0xFFCBD5E1),
+            slateSoft = Color(0xFF1E293B),
+            inkPrimary = Color(0xFFF1F5F9),
+            inkSecondary = Color(0xFFCBD5E1),
+            inkMuted = Color(0xFF94A3B8),
+            glassSurfaceDark = Color(0xFF1E293B)
+        )
+    }
+}
 
-// Text and surface colors
-val TextPrimary = Color(0xFFF8FAFC)
-val TextSecondary = Color(0xFFCBD5E1)
-val TextMuted = Color(0xFF94A3B8)
-val TextDark = Color(0xFF0F172A)
+private data class SurfaceTokens(
+    val bg: Color,
+    val surface: Color,
+    val subtle: Color,
+    val elevated: Color,
+    val border: Color,
+    val borderStrong: Color
+)
 
-// Glass container fills
-val GlassSurfaceLight = Color(0x1FFFFFFF)
-val GlassSurfaceDark = Color(0x400F172A)
-val GlassSurfaceUltra = Color(0x26FFFFFF)
+private data class PrimaryTokens(
+    val primary: Color,
+    val dark: Color,
+    val soft: Color,
+    val onPrimary: Color
+)
+
+val LocalAppPalette = staticCompositionLocalOf { buildPalette(AppThemePreset.COBALT, isDark = false) }
+
+// Live theme-reactive color properties backed by LocalAppPalette
+val AppBackground: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.appBackground
+
+val SurfaceWhite: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.surfaceWhite
+
+val SurfaceSubtle: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.surfaceSubtle
+
+val SurfaceElevated: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.surfaceElevated
+
+val BorderSubtle: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.borderSubtle
+
+val BorderStrong: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.borderStrong
+
+val PrimaryBlue: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.primaryBlue
+
+val PrimaryBlueDark: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.primaryBlueDark
+
+val PrimaryBlueSoft: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.primaryBlueSoft
+
+val OnPrimary: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.onPrimary
+
+val PdfRed: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.pdfRed
+
+val PdfRedSoft: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.pdfRedSoft
+
+val IndigoAccent: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.indigoAccent
+
+val IndigoSoft: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.indigoSoft
+
+val VioletAccent: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.violetAccent
+
+val VioletSoft: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.violetSoft
+
+val SuccessGreen: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.successGreen
+
+val SuccessSoft: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.successSoft
+
+val WarningAmber: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.warningAmber
+
+val WarningSoft: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.warningSoft
+
+val DangerRed: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.dangerRed
+
+val DangerSoft: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.dangerSoft
+
+val TealAccent: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.tealAccent
+
+val TealSoft: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.tealSoft
+
+val SlateAccent: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.slateAccent
+
+val SlateSoft: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.slateSoft
+
+val InkPrimary: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.inkPrimary
+
+val InkSecondary: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.inkSecondary
+
+val InkMuted: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.inkMuted
+
+// Backward-compatible semantic aliases
+val DeepObsidian: Color
+    @Composable @ReadOnlyComposable get() = AppBackground
+
+val DarkNavy: Color
+    @Composable @ReadOnlyComposable get() = SurfaceWhite
+
+val DeepViolet: Color
+    @Composable @ReadOnlyComposable get() = SurfaceSubtle
+
+val CardGlassBg: Color
+    @Composable @ReadOnlyComposable get() = SurfaceWhite
+
+val CardGlassBorder: Color
+    @Composable @ReadOnlyComposable get() = BorderSubtle
+
+val CardGlassHighlight: Color
+    @Composable @ReadOnlyComposable get() = BorderStrong
+
+val NeonCyan: Color
+    @Composable @ReadOnlyComposable get() = TealAccent
+
+val CyanAccent: Color
+    @Composable @ReadOnlyComposable get() = PrimaryBlue
+
+val NeonPurple: Color
+    @Composable @ReadOnlyComposable get() = IndigoAccent
+
+val ElectricViolet: Color
+    @Composable @ReadOnlyComposable get() = VioletAccent
+
+val GlowBlue: Color
+    @Composable @ReadOnlyComposable get() = PrimaryBlue
+
+val SoftEmerald: Color
+    @Composable @ReadOnlyComposable get() = SuccessGreen
+
+val WarmAmber: Color
+    @Composable @ReadOnlyComposable get() = WarningAmber
+
+val RadiantRose: Color
+    @Composable @ReadOnlyComposable get() = DangerRed
+
+val TextPrimary: Color
+    @Composable @ReadOnlyComposable get() = InkPrimary
+
+val TextSecondary: Color
+    @Composable @ReadOnlyComposable get() = InkSecondary
+
+val TextMuted: Color
+    @Composable @ReadOnlyComposable get() = InkMuted
+
+val TextDark: Color
+    @Composable @ReadOnlyComposable get() = InkPrimary
+
+val GlassSurfaceLight: Color
+    @Composable @ReadOnlyComposable get() = SurfaceSubtle
+
+val GlassSurfaceDark: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.glassSurfaceDark
+
+val GlassSurfaceUltra: Color
+    @Composable @ReadOnlyComposable get() = SurfaceWhite

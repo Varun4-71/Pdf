@@ -53,15 +53,21 @@ import androidx.compose.ui.unit.sp
 import com.example.engine.PdfEngine
 import com.example.model.ProcessState
 import com.example.model.SelectedFile
+import androidx.compose.material3.minimumInteractiveComponentSize
+import com.example.ui.components.ErrorBanner
 import com.example.ui.components.FilePickerCard
 import com.example.ui.components.GlassTopBar
 import com.example.ui.components.ProcessingCard
 import com.example.ui.components.SuccessCard
-import com.example.ui.theme.CyanAccent
+import com.example.ui.theme.BorderStrong
+import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.GlassButton
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.MeshBackground
 import com.example.ui.theme.NeonPurple
+import com.example.ui.theme.PrimaryBlue
+import com.example.ui.theme.SurfaceSubtle
+import com.example.ui.theme.SurfaceWhite
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -130,8 +136,8 @@ fun SplitScreen(
                         // Document details & Thumbnail card
                         GlassCard(
                             modifier = Modifier.fillMaxWidth(),
-                            backgroundColor = Color(0x221E293B),
-                            borderColor = NeonPurple.copy(alpha = 0.4f)
+                            backgroundColor = SurfaceWhite,
+                            borderColor = BorderSubtle
                         ) {
                             Row(
                                 modifier = Modifier
@@ -146,7 +152,7 @@ fun SplitScreen(
                                         modifier = Modifier
                                             .size(70.dp, 90.dp)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(8.dp)),
+                                            .border(1.dp, BorderSubtle, RoundedCornerShape(8.dp)),
                                         contentScale = ContentScale.Crop
                                     )
                                     Spacer(modifier = Modifier.width(14.dp))
@@ -179,8 +185,8 @@ fun SplitScreen(
                         // Split Range Settings Card
                         GlassCard(
                             modifier = Modifier.fillMaxWidth(),
-                            backgroundColor = Color(0x201E293B),
-                            borderColor = Color(0x35FFFFFF)
+                            backgroundColor = SurfaceWhite,
+                            borderColor = BorderSubtle
                         ) {
                             Column(
                                 modifier = Modifier
@@ -211,12 +217,13 @@ fun SplitScreen(
                                     singleLine = true,
                                     shape = RoundedCornerShape(12.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = NeonPurple,
-                                        unfocusedBorderColor = Color(0x35FFFFFF),
+                                        focusedBorderColor = PrimaryBlue,
+                                        unfocusedBorderColor = BorderStrong,
                                         focusedTextColor = TextPrimary,
                                         unfocusedTextColor = TextPrimary,
-                                        focusedContainerColor = Color(0x18FFFFFF),
-                                        unfocusedContainerColor = Color(0x12FFFFFF)
+                                        focusedContainerColor = SurfaceWhite,
+                                        unfocusedContainerColor = SurfaceWhite,
+                                        cursorColor = PrimaryBlue
                                     ),
                                     placeholder = { Text("e.g. 1-2, 4", color = TextMuted) }
                                 )
@@ -266,17 +273,10 @@ fun SplitScreen(
                             )
                         }
                         is ProcessState.Error -> {
-                            GlassCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                backgroundColor = Color(0x303E1515),
-                                borderColor = Color(0xFFEF4444)
-                            ) {
-                                Text(
-                                    text = "Error: ${state.message}",
-                                    color = Color(0xFFFCA5A5),
-                                    modifier = Modifier.padding(16.dp)
-                                )
-                            }
+                            ErrorBanner(
+                                message = state.message,
+                                onDismiss = { processState = ProcessState.Idle }
+                            )
                         }
                         else -> {}
                     }
@@ -324,14 +324,14 @@ fun SplitScreen(
                             Icon(
                                 imageVector = Icons.Default.CallSplit,
                                 contentDescription = null,
-                                tint = Color(0xFF070B14)
+                                tint = Color.White
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "Extract Pages",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                color = Color(0xFF070B14)
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp,
+                                color = Color.White
                             )
                         }
                     }
@@ -345,12 +345,14 @@ fun SplitScreen(
 private fun QuickPresetChip(text: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0x20FFFFFF))
-            .border(1.dp, Color(0x25FFFFFF), RoundedCornerShape(8.dp))
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(10.dp))
+            .background(SurfaceSubtle)
+            .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Text(text = text, fontSize = 11.sp, color = TextSecondary, fontWeight = FontWeight.Medium)
+        Text(text = text, fontSize = 12.sp, color = TextSecondary, fontWeight = FontWeight.Medium)
     }
 }

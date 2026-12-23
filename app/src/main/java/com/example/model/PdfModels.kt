@@ -2,14 +2,6 @@ package com.example.model
 
 import android.net.Uri
 import androidx.compose.ui.graphics.Color
-import com.example.ui.theme.CyanAccent
-import com.example.ui.theme.ElectricViolet
-import com.example.ui.theme.GlowBlue
-import com.example.ui.theme.NeonCyan
-import com.example.ui.theme.NeonPurple
-import com.example.ui.theme.RadiantRose
-import com.example.ui.theme.SoftEmerald
-import com.example.ui.theme.WarmAmber
 import java.io.File
 
 enum class PdfTool(
@@ -23,56 +15,56 @@ enum class PdfTool(
         id = "merge",
         title = "Merge PDFs",
         shortDescription = "Combine multiple PDF documents into a single document",
-        accentColor = CyanAccent,
+        accentColor = Color(0xFF2563EB),
         badge = "1"
     ),
     SPLIT(
         id = "split",
         title = "Split PDF",
         shortDescription = "Extract specific page ranges or split into parts",
-        accentColor = NeonPurple,
+        accentColor = Color(0xFF4F46E5),
         badge = "2"
     ),
     COMPRESS(
         id = "compress",
         title = "Compress PDF",
         shortDescription = "Reduce file size with optimized compression presets",
-        accentColor = SoftEmerald,
+        accentColor = Color(0xFF059669),
         badge = "3"
     ),
     EDIT_METADATA(
         id = "metadata",
         title = "Edit PDF / Metadata",
         shortDescription = "View and modify Title, Author, Subject & Keywords",
-        accentColor = WarmAmber,
+        accentColor = Color(0xFFD97706),
         badge = "4"
     ),
     IMAGES_TO_PDF(
         id = "images_to_pdf",
         title = "Images to PDF",
         shortDescription = "Convert JPG & PNG images into a clean PDF document",
-        accentColor = RadiantRose,
+        accentColor = Color(0xFFDC2626),
         badge = "5"
     ),
     PDF_TO_IMAGES(
         id = "pdf_to_images",
         title = "PDF to Images",
         shortDescription = "Render and export PDF pages as high-res images",
-        accentColor = GlowBlue,
+        accentColor = Color(0xFF0D9488),
         badge = "6"
     ),
     ORGANIZE_PAGES(
         id = "organize",
         title = "Organize / Reorder",
         shortDescription = "Visually reorder, rotate 90°, or remove pages",
-        accentColor = NeonCyan,
+        accentColor = Color(0xFF4F46E5),
         badge = "7"
     ),
     ADD_PAGE_NUMBERS(
         id = "page_numbers",
         title = "Add Page Numbers",
         shortDescription = "Stamp custom page numbers with position and formatting",
-        accentColor = ElectricViolet,
+        accentColor = Color(0xFF7C3AED),
         badge = "8"
     )
 }

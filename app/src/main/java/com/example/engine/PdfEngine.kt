@@ -299,45 +299,58 @@ object PdfEngine {
         context.contentResolver.openFileDescriptor(inputUri, "r")?.use { pfd ->
             PdfRenderer(pfd).use { renderer ->
                 val pageCount = renderer.pageCount
+                if (pageCount <= 0) {
+                    throw IllegalStateException("This PDF has no pages.")
+                }
                 val newPdfDoc = PdfDocument()
+                try {
+                    for (i in 0 until pageCount) {
+                        val progress = 0.1f + (i.toFloat() / pageCount) * 0.8f
+                        onProgress(progress, "Compressing page ${i + 1} of $pageCount...")
 
-                for (i in 0 until pageCount) {
-                    val progress = 0.1f + (i.toFloat() / pageCount) * 0.8f
-                    onProgress(progress, "Compressing page ${i + 1} of $pageCount...")
+                        renderer.openPage(i).use { page ->
+                            val origW = page.width.coerceAtLeast(1)
+                            val origH = page.height.coerceAtLeast(1)
+                            val rawW = (origW * level.scale * 1.5f).toInt().coerceAtLeast(200)
+                            val rawH = (origH * level.scale * 1.5f).toInt().coerceAtLeast(200)
+                            val capScale = minOf(1f, 2200f / maxOf(rawW, rawH))
+                            val renderW = (rawW * capScale).toInt().coerceAtLeast(1)
+                            val renderH = (rawH * capScale).toInt().coerceAtLeast(1)
 
-                    renderer.openPage(i).use { page ->
-                        val origW = page.width
-                        val origH = page.height
-                        val renderW = (origW * level.scale * 1.5f).toInt().coerceAtLeast(200)
-                        val renderH = (origH * level.scale * 1.5f).toInt().coerceAtLeast(200)
+                            val renderedBitmap = Bitmap.createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888)
+                            val compressedBytes = try {
+                                renderedBitmap.eraseColor(AndroidColor.WHITE)
+                                page.render(renderedBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                val stream = java.io.ByteArrayOutputStream()
+                                renderedBitmap.compress(Bitmap.CompressFormat.JPEG, level.quality, stream)
+                                stream.toByteArray()
+                            } finally {
+                                renderedBitmap.recycle()
+                            }
 
-                        val renderedBitmap = Bitmap.createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888)
-                        renderedBitmap.eraseColor(AndroidColor.WHITE)
-                        page.render(renderedBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-
-                        // Compress via JPEG stream
-                        val stream = java.io.ByteArrayOutputStream()
-                        renderedBitmap.compress(Bitmap.CompressFormat.JPEG, level.quality, stream)
-                        renderedBitmap.recycle()
-
-                        val compressedBytes = stream.toByteArray()
-                        val compressedBitmap = BitmapFactory.decodeByteArray(compressedBytes, 0, compressedBytes.size)
-
-                        // Write to standard PDF page size
-                        val pageInfo = PdfDocument.PageInfo.Builder(origW, origH, i + 1).create()
-                        val newPage = newPdfDoc.startPage(pageInfo)
-                        val destRect = Rect(0, 0, origW, origH)
-                        newPage.canvas.drawBitmap(compressedBitmap, null, destRect, null)
-                        newPdfDoc.finishPage(newPage)
-                        compressedBitmap.recycle()
+                            val compressedBitmap = BitmapFactory.decodeByteArray(compressedBytes, 0, compressedBytes.size)
+                                ?: throw IllegalStateException("Could not compress page ${i + 1}.")
+                            try {
+                                val pageInfo = PdfDocument.PageInfo.Builder(origW, origH, i + 1).create()
+                                val newPage = newPdfDoc.startPage(pageInfo)
+                                newPage.canvas.drawBitmap(compressedBitmap, null, Rect(0, 0, origW, origH), null)
+                                newPdfDoc.finishPage(newPage)
+                            } finally {
+                                compressedBitmap.recycle()
+                            }
+                        }
                     }
-                }
 
-                onProgress(0.95f, "Finalizing compressed file...")
-                FileOutputStream(outputFile).use { out ->
-                    newPdfDoc.writeTo(out)
+                    onProgress(0.95f, "Finalizing compressed file...")
+                    FileOutputStream(outputFile).use { out ->
+                        newPdfDoc.writeTo(out)
+                    }
+                } catch (t: Throwable) {
+                    if (outputFile.exists()) outputFile.delete()
+                    throw t
+                } finally {
+                    newPdfDoc.close()
                 }
-                newPdfDoc.close()
                 onProgress(1.0f, "Compression complete!")
             }
         } ?: throw IllegalStateException("Could not open input PDF.")
@@ -415,50 +428,77 @@ object PdfEngine {
         val outputFile = File(getOutputDir(context), "Images_${System.currentTimeMillis()}.pdf")
         val pdfDoc = PdfDocument()
 
+        if (imageUris.isEmpty()) {
+            throw IllegalArgumentException("Select at least one image.")
+        }
         val standardWidth = if (pageFit == "Letter") 612 else 595
         val standardHeight = if (pageFit == "Letter") 792 else 842
+        var writtenPages = 0
 
-        imageUris.forEachIndexed { index, uri ->
-            val progress = 0.1f + (index.toFloat() / imageUris.size) * 0.8f
-            onProgress(progress, "Processing image ${index + 1} of ${imageUris.size}...")
+        try {
+            imageUris.forEachIndexed { index, uri ->
+                val progress = 0.1f + (index.toFloat() / imageUris.size) * 0.8f
+                onProgress(progress, "Processing image ${index + 1} of ${imageUris.size}...")
 
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                val bitmap = BitmapFactory.decodeStream(stream)
+                val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, boundsOpts)
+                }
+                var sampleSize = 1
+                val maxSrcDim = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+                while (maxSrcDim / sampleSize > 2048) {
+                    sampleSize *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, decodeOpts)
+                }
                 if (bitmap != null) {
-                    val (pageW, pageH) = if (pageFit == "FitImage") {
-                        Pair(bitmap.width, bitmap.height)
-                    } else {
-                        // Orient page based on image orientation
-                        if (bitmap.width > bitmap.height) Pair(standardHeight, standardWidth)
-                        else Pair(standardWidth, standardHeight)
+                    try {
+                        val (pageW, pageH) = if (pageFit == "FitImage") {
+                            Pair(bitmap.width.coerceAtLeast(1), bitmap.height.coerceAtLeast(1))
+                        } else {
+                            if (bitmap.width > bitmap.height) Pair(standardHeight, standardWidth)
+                            else Pair(standardWidth, standardHeight)
+                        }
+
+                        writtenPages++
+                        val pageInfo = PdfDocument.PageInfo.Builder(pageW, pageH, writtenPages).create()
+                        val page = pdfDoc.startPage(pageInfo)
+                        val canvas = page.canvas
+
+                        val scale = minOf(
+                            pageW.toFloat() / bitmap.width.coerceAtLeast(1).toFloat(),
+                            pageH.toFloat() / bitmap.height.coerceAtLeast(1).toFloat()
+                        )
+                        val scaledW = bitmap.width * scale
+                        val scaledH = bitmap.height * scale
+                        val left = (pageW - scaledW) / 2f
+                        val top = (pageH - scaledH) / 2f
+
+                        val destRect = Rect(left.toInt(), top.toInt(), (left + scaledW).toInt(), (top + scaledH).toInt())
+                        canvas.drawBitmap(bitmap, null, destRect, null)
+                        pdfDoc.finishPage(page)
+                    } finally {
+                        bitmap.recycle()
                     }
-
-                    val pageInfo = PdfDocument.PageInfo.Builder(pageW, pageH, index + 1).create()
-                    val page = pdfDoc.startPage(pageInfo)
-                    val canvas = page.canvas
-
-                    val scale = minOf(
-                        pageW.toFloat() / bitmap.width.toFloat(),
-                        pageH.toFloat() / bitmap.height.toFloat()
-                    )
-                    val scaledW = bitmap.width * scale
-                    val scaledH = bitmap.height * scale
-                    val left = (pageW - scaledW) / 2f
-                    val top = (pageH - scaledH) / 2f
-
-                    val destRect = Rect(left.toInt(), top.toInt(), (left + scaledW).toInt(), (top + scaledH).toInt())
-                    canvas.drawBitmap(bitmap, null, destRect, null)
-                    pdfDoc.finishPage(page)
-                    bitmap.recycle()
                 }
             }
-        }
 
-        onProgress(0.95f, "Generating PDF document...")
-        FileOutputStream(outputFile).use { out ->
-            pdfDoc.writeTo(out)
+            if (writtenPages == 0) {
+                throw IllegalStateException("None of the selected images could be read.")
+            }
+
+            onProgress(0.95f, "Generating PDF document...")
+            FileOutputStream(outputFile).use { out ->
+                pdfDoc.writeTo(out)
+            }
+        } catch (t: Throwable) {
+            if (outputFile.exists()) outputFile.delete()
+            throw t
+        } finally {
+            pdfDoc.close()
         }
-        pdfDoc.close()
         onProgress(1.0f, "PDF conversion complete!")
         outputFile
     }
@@ -564,6 +604,9 @@ object PdfEngine {
         context.contentResolver.openFileDescriptor(inputUri, "r")?.use { pfd ->
             PdfRenderer(pfd).use { renderer ->
                 val totalPages = renderer.pageCount
+                if (totalPages <= 0) {
+                    throw IllegalStateException("This PDF has no pages.")
+                }
                 val pdfDoc = PdfDocument()
 
                 val paint = Paint().apply {
@@ -573,84 +616,93 @@ object PdfEngine {
                     textAlign = Paint.Align.CENTER
                 }
 
-                for (i in 0 until totalPages) {
-                    val progress = 0.1f + (i.toFloat() / totalPages) * 0.85f
-                    onProgress(progress, "Stamping page ${i + 1} of $totalPages...")
+                try {
+                    val safeStart = startFromPage.coerceIn(1, totalPages)
+                    val numberedTotal = (totalPages - (safeStart - 1)).coerceAtLeast(1)
+                    for (i in 0 until totalPages) {
+                        val progress = 0.1f + (i.toFloat() / totalPages) * 0.85f
+                        onProgress(progress, "Stamping page ${i + 1} of $totalPages...")
 
-                    renderer.openPage(i).use { page ->
-                        val origW = page.width
-                        val origH = page.height
+                        renderer.openPage(i).use { page ->
+                            val origW = page.width.coerceAtLeast(1)
+                            val origH = page.height.coerceAtLeast(1)
+                            val capScale = minOf(2.0f, 2200f / maxOf(origW, origH))
+                            val renderW = (origW * capScale).toInt().coerceAtLeast(1)
+                            val renderH = (origH * capScale).toInt().coerceAtLeast(1)
 
-                        // Render original page at 2x for sharp background
-                        val scale = 2.0f
-                        val bitmap = Bitmap.createBitmap((origW * scale).toInt(), (origH * scale).toInt(), Bitmap.Config.ARGB_8888)
-                        bitmap.eraseColor(AndroidColor.WHITE)
-                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                            val bitmap = Bitmap.createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888)
+                            try {
+                                bitmap.eraseColor(AndroidColor.WHITE)
+                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
 
-                        val pageInfo = PdfDocument.PageInfo.Builder(origW, origH, i + 1).create()
-                        val newPage = pdfDoc.startPage(pageInfo)
-                        val canvas = newPage.canvas
+                                val pageInfo = PdfDocument.PageInfo.Builder(origW, origH, i + 1).create()
+                                val newPage = pdfDoc.startPage(pageInfo)
+                                val canvas = newPage.canvas
+                                canvas.drawBitmap(bitmap, null, Rect(0, 0, origW, origH), null)
 
-                        // Draw base page
-                        canvas.drawBitmap(bitmap, null, Rect(0, 0, origW, origH), null)
-                        bitmap.recycle()
+                                val pageNumDisplay = (i + 1) - (safeStart - 1)
+                                if (pageNumDisplay >= 1) {
+                                    val text = format.template
+                                        .replace("{n}", pageNumDisplay.toString())
+                                        .replace("{total}", numberedTotal.toString())
 
-                        // Check if numbering applies to this page
-                        val pageNumDisplay = (i + 1) - (startFromPage - 1)
-                        if (pageNumDisplay >= 1) {
-                            val text = format.template
-                                .replace("{n}", pageNumDisplay.toString())
-                                .replace("{total}", (totalPages - (startFromPage - 1)).toString())
+                                    val margin = 28f
+                                    var x = origW / 2f
+                                    var y = origH - margin
 
-                            val margin = 28f
-                            var x = origW / 2f
-                            var y = origH - margin
+                                    when (position) {
+                                        PageNumberPosition.BOTTOM_CENTER -> {
+                                            paint.textAlign = Paint.Align.CENTER
+                                            x = origW / 2f
+                                            y = origH - margin
+                                        }
+                                        PageNumberPosition.BOTTOM_RIGHT -> {
+                                            paint.textAlign = Paint.Align.RIGHT
+                                            x = origW - margin
+                                            y = origH - margin
+                                        }
+                                        PageNumberPosition.BOTTOM_LEFT -> {
+                                            paint.textAlign = Paint.Align.LEFT
+                                            x = margin
+                                            y = origH - margin
+                                        }
+                                        PageNumberPosition.TOP_CENTER -> {
+                                            paint.textAlign = Paint.Align.CENTER
+                                            x = origW / 2f
+                                            y = margin + paint.textSize
+                                        }
+                                        PageNumberPosition.TOP_RIGHT -> {
+                                            paint.textAlign = Paint.Align.RIGHT
+                                            x = origW - margin
+                                            y = margin + paint.textSize
+                                        }
+                                        PageNumberPosition.TOP_LEFT -> {
+                                            paint.textAlign = Paint.Align.LEFT
+                                            x = margin
+                                            y = margin + paint.textSize
+                                        }
+                                    }
 
-                            when (position) {
-                                PageNumberPosition.BOTTOM_CENTER -> {
-                                    paint.textAlign = Paint.Align.CENTER
-                                    x = origW / 2f
-                                    y = origH - margin
+                                    canvas.drawText(text, x, y, paint)
                                 }
-                                PageNumberPosition.BOTTOM_RIGHT -> {
-                                    paint.textAlign = Paint.Align.RIGHT
-                                    x = origW - margin
-                                    y = origH - margin
-                                }
-                                PageNumberPosition.BOTTOM_LEFT -> {
-                                    paint.textAlign = Paint.Align.LEFT
-                                    x = margin
-                                    y = origH - margin
-                                }
-                                PageNumberPosition.TOP_CENTER -> {
-                                    paint.textAlign = Paint.Align.CENTER
-                                    x = origW / 2f
-                                    y = margin + paint.textSize
-                                }
-                                PageNumberPosition.TOP_RIGHT -> {
-                                    paint.textAlign = Paint.Align.RIGHT
-                                    x = origW - margin
-                                    y = margin + paint.textSize
-                                }
-                                PageNumberPosition.TOP_LEFT -> {
-                                    paint.textAlign = Paint.Align.LEFT
-                                    x = margin
-                                    y = margin + paint.textSize
-                                }
+
+                                pdfDoc.finishPage(newPage)
+                            } finally {
+                                bitmap.recycle()
                             }
-
-                            canvas.drawText(text, x, y, paint)
                         }
-
-                        pdfDoc.finishPage(newPage)
                     }
-                }
 
-                onProgress(0.96f, "Saving numbered document...")
-                FileOutputStream(outputFile).use { out ->
-                    pdfDoc.writeTo(out)
+                    onProgress(0.96f, "Saving numbered document...")
+                    FileOutputStream(outputFile).use { out ->
+                        pdfDoc.writeTo(out)
+                    }
+                } catch (t: Throwable) {
+                    if (outputFile.exists()) outputFile.delete()
+                    throw t
+                } finally {
+                    pdfDoc.close()
                 }
-                pdfDoc.close()
                 onProgress(1.0f, "Page numbers added!")
             }
         } ?: throw IllegalStateException("Could not open input PDF.")

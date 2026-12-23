@@ -217,8 +217,7 @@ fun CreateFromFilesScreen(onBack: () -> Unit) {
         }
         item {
             HelperText(
-                "Office files are converted on your phone. Text, tables, pictures and basic formatting are kept; " +
-                    "complex layouts, charts and fonts that are not on your phone may look different."
+                "Text, tables, images, and basic formatting are preserved. Complex layouts, charts, or custom fonts may look slightly different."
             )
         }
         item {

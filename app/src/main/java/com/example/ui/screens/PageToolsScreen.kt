@@ -146,7 +146,7 @@ private fun Swatches(selected: Int, onSelect: (Int) -> Unit) {
                     .size(36.dp)
                     .clip(CircleShape)
                     .background(Color(0xFF000000.toInt() or rgb))
-                    .border(if (chosen) 3.dp else 1.dp, if (chosen) CyanAccent else Color(0x66FFFFFF), CircleShape)
+                    .border(if (chosen) 3.dp else 1.dp, if (chosen) CyanAccent else com.example.ui.theme.BorderStrong, CircleShape)
                     .clickable { onSelect(index) },
                 contentAlignment = Alignment.Center
             ) {
@@ -237,8 +237,8 @@ fun PageToolsScreen(initialTool: String, onBack: () -> Unit) {
                 state = ProcessState.Idle
                 outputs = emptyList()
             },
-            title = if (loading) "Opening the PDF" else "Select a PDF",
-            helperText = "Everything is done on your phone"
+            title = if (loading) "Opening PDF..." else "Select a PDF",
+            helperText = "Choose any PDF file from your device"
         )
         ChoiceChips(
             options = toolNames,

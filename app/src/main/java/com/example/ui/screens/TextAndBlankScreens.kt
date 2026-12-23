@@ -247,77 +247,8 @@ fun TextPdfScreen(onBack: () -> Unit) {
     }
 }
 
-/** Empty pages with an optional lined, grid or dotted background. */
+/** Interactive custom document builder with editable text, expandable tables, and graphs. */
 @Composable
 fun BlankPdfScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var sizeIndex by remember { mutableIntStateOf(0) }
-    var landscape by remember { mutableStateOf(false) }
-    var pages by remember { mutableIntStateOf(1) }
-    var templateIndex by remember { mutableIntStateOf(0) }
-    var state by remember { mutableStateOf<ProcessState>(ProcessState.Idle) }
-    val sizes = PageSizePreset.values()
-    val templates = BlankTemplate.values()
-
-    fun create() {
-        scope.launch {
-            state = ProcessState.Processing(0.4f, "Creating pages")
-            try {
-                val file = PdfCreators.blankPdf(
-                    context,
-                    BlankPdfOptions(sizes[sizeIndex], landscape, pages, templates[templateIndex])
-                )
-                state = ProcessState.Success(file, "Blank.pdf", pages.toString() + (if (pages == 1) " page" else " pages") + ", " + sizes[sizeIndex].label)
-            } catch (e: Exception) {
-                state = ProcessState.Error(e.localizedMessage ?: "Could not create the PDF.")
-            }
-        }
-    }
-
-    val busy = state is ProcessState.Processing
-    val done = state is ProcessState.Success
-
-    ToolScreenFrame(
-        title = "Blank PDF",
-        subtitle = "Plain, lined, grid or dotted pages",
-        onBack = onBack,
-        bottomBar = {
-            if (!busy && !done) {
-                PrimaryButton(text = "Create PDF", icon = Icons.Default.PictureAsPdf, onClick = { create() })
-            }
-        }
-    ) {
-        item {
-            SectionCard(title = "Page") {
-                ChoiceChips(
-                    options = sizes.map { it.label },
-                    selectedIndex = sizeIndex,
-                    onSelect = { sizeIndex = it }
-                )
-                SwitchRow(label = "Landscape", checked = landscape, onChange = { landscape = it })
-                ChoiceChips(
-                    options = templates.map { it.label },
-                    selectedIndex = templateIndex,
-                    onSelect = { templateIndex = it }
-                )
-            }
-        }
-        item {
-            SectionCard(title = "Number of pages") {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    IconButton(onClick = { if (pages > 1) pages-- }) {
-                        Icon(imageVector = Icons.Default.Remove, contentDescription = "Fewer pages", tint = CyanAccent)
-                    }
-                    Text(text = pages.toString(), color = TextPrimary, fontSize = 22.sp)
-                    IconButton(onClick = { if (pages < 200) pages++ }) {
-                        Icon(imageVector = Icons.Default.Add, contentDescription = "More pages", tint = CyanAccent)
-                    }
-                }
-            }
-        }
-        item {
-            ProcessStatus(state = state, onReset = { state = ProcessState.Idle })
-        }
-    }
+    BlankDocumentScreen(onBack = onBack)
 }
