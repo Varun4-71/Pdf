@@ -745,7 +745,8 @@ fun PdfThumbnail(
     rotation: Int = 0
 ) {
     val turn = ((rotation % 360) + 360) % 360
-    val key = file.absolutePath + "#" + pageIndex + "@" + widthPx + "r" + turn
+    val stamp = "${file.length()}_${file.lastModified()}"
+    val key = "${file.absolutePath}|$stamp#$pageIndex@${widthPx}r$turn"
     var bitmap by remember(key) { mutableStateOf<Bitmap?>(ThumbCache.get(key)) }
     LaunchedEffect(key) {
         if (bitmap == null) {

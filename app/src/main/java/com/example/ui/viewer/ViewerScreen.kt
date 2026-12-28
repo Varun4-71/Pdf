@@ -227,6 +227,7 @@ private fun ViewerContent(
     var contentsTab by remember { mutableStateOf(0) }
     var showGoTo by remember { mutableStateOf(false) }
     var showPrint by remember { mutableStateOf(false) }
+    var pendingUnlockedAction by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(session) {
@@ -521,17 +522,25 @@ private fun ViewerContent(
                 },
                 onShare = {
                     panel = ViewerPanel.NONE
-                    scope.launch {
-                        try {
-                            shareDocument(context, session)
-                        } catch (e: Exception) {
-                            message = "Could not share this file."
+                    if (session.isDecrypted) {
+                        pendingUnlockedAction = "share"
+                    } else {
+                        scope.launch {
+                            try {
+                                shareDocument(context, session)
+                            } catch (e: Exception) {
+                                message = "Could not share this file."
+                            }
                         }
                     }
                 },
                 onSaveCopy = {
                     panel = ViewerPanel.NONE
-                    saveLauncher.launch(session.displayName)
+                    if (session.isDecrypted) {
+                        pendingUnlockedAction = "save"
+                    } else {
+                        saveLauncher.launch(session.displayName)
+                    }
                 },
                 onFullscreen = {
                     panel = ViewerPanel.NONE
@@ -576,6 +585,45 @@ private fun ViewerContent(
                     } catch (e: Exception) {
                         message = "Could not start printing."
                     }
+                }
+            }
+        )
+    }
+    val unlockedAction = pendingUnlockedAction
+    if (unlockedAction != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingUnlockedAction = null },
+            title = { Text("Unlocked PDF warning") },
+            text = {
+                Text(
+                    "This document was protected by a password. Continuing will " +
+                        (if (unlockedAction == "share") "share" else "save") +
+                        " an unlocked copy without password protection. Only proceed if you intend to remove its password protection."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingUnlockedAction = null
+                        if (unlockedAction == "share") {
+                            scope.launch {
+                                try {
+                                    shareDocument(context, session)
+                                } catch (e: Exception) {
+                                    message = "Could not share this file."
+                                }
+                            }
+                        } else {
+                            saveLauncher.launch(session.displayName)
+                        }
+                    }
+                ) {
+                    Text(if (unlockedAction == "share") "Share unlocked" else "Save unlocked")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingUnlockedAction = null }) {
+                    Text("Cancel")
                 }
             }
         )

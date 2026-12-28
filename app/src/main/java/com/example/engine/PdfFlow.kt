@@ -59,6 +59,8 @@ internal class PdfFlow(
 
     fun atTop(): Boolean = page == null || y <= marginT + 0.5f
 
+    fun remaining(): Float = (pageH - marginB - y).coerceAtLeast(0f)
+
     fun ensureSpace(height: Float) {
         ensurePage()
         if (y + height > pageH - marginB && y > marginT + 0.5f) newPage()

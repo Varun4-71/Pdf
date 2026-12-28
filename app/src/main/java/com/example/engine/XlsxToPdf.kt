@@ -5,14 +5,15 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import android.text.Layout
+import android.text.StaticLayout
 import android.text.TextPaint
-import android.text.TextUtils
 import org.xmlpull.v1.XmlPullParser
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.math.BigDecimal
-import java.math.MathContext
+import java.math.RoundingMode
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.text.SimpleDateFormat
@@ -22,39 +23,52 @@ import java.util.TimeZone
 
 /**
  * Converts an .xlsx workbook to PDF. Every visible sheet becomes one or more landscape pages with
- * gridlines, column widths, bold text, cell fills, merged headers and common number/date formats.
+ * gridlines, column widths, bold/italic/underline/coloured text, cell fills, merged headers,
+ * wrapped long text, and common number/date formats (including 1904 date systems and currencies).
  * Charts, images and conditional formatting are not drawn.
  */
 internal object XlsxToPdf {
 
     private const val MAX_ROWS = 4000
-    private const val MAX_COLS = 40
+    internal const val MAX_COLS = 256
 
-    private class Xf(val numFmtId: Int, val fontId: Int, val fillId: Int) {
+    internal class Xf(val numFmtId: Int, val fontId: Int, val fillId: Int) {
         var halign: String? = null
+        var valign: String? = null
+        var wrapText: Boolean = false
     }
 
-    private class Styles {
+    internal class FontStyle {
+        var bold: Boolean = false
+        var italic: Boolean = false
+        var underline: Boolean = false
+        var color: Int? = null
+    }
+
+    internal class Styles {
         val numFmts = HashMap<Int, String>()
         val xfs = ArrayList<Xf>()
-        val boldFonts = HashSet<Int>()
+        val fonts = HashMap<Int, FontStyle>()
         val fills = HashMap<Int, Int>()
     }
 
-    private class XCell(val col: Int, val text: String, val numeric: Boolean, val style: Int)
+    internal class XCell(val col: Int, val text: String, val numeric: Boolean, val style: Int)
 
-    private class XRow(val index: Int, val height: Float?, val cells: List<XCell>)
+    internal class XRow(val index: Int, val height: Float?, val cells: List<XCell>)
 
-    private class Sheet(val name: String) {
+    internal class Sheet(val name: String) {
         val rows = ArrayList<XRow>()
         val colWidths = HashMap<Int, Float>()
         var defaultColWidth = 48f
         var defaultRowHeight = 15f
         val merges = HashMap<Long, IntArray>()
         var truncated = false
+        var colsTruncated = false
     }
 
-    private class SheetRef(val name: String, val rid: String, val hidden: Boolean)
+    internal class SheetRef(val name: String, val rid: String, val hidden: Boolean)
+
+    internal class WorkbookInfo(val sheets: List<SheetRef>, val date1904: Boolean)
 
     private class Seg(val col: Int, val span: Int, val x: Float, val w: Float)
 
@@ -111,24 +125,31 @@ internal object XlsxToPdf {
 
     // ---------------------------------------------------------------- entry point
 
-    fun convert(input: File, output: File) {
+    fun convert(input: File, output: File): List<String> {
+        val warnings = ArrayList<String>()
         OoxmlPackage(input).use { pkg ->
             if (!pkg.has("xl/workbook.xml")) {
                 throw IOException("This file is not a valid .xlsx workbook.")
             }
             val shared = parseSharedStrings(pkg)
             val styles = parseStyles(pkg)
-            val refs = parseWorkbook(pkg)
+            val wb = parseWorkbookInfo(pkg)
             val rels = Ooxml.relationships(pkg, "xl/_rels/workbook.xml.rels")
             val pdf = PdfDocument()
             try {
                 val writer = PageWriter(pdf)
                 val paints = Paints()
-                for (ref in refs) {
+                for (ref in wb.sheets) {
                     if (ref.hidden) continue
                     val target = rels[ref.rid] ?: continue
                     val path = Ooxml.resolve("xl/workbook.xml", target)
-                    val sheet = parseSheet(pkg, path, ref.name, shared, styles)
+                    val sheet = parseSheet(pkg, path, ref.name, shared, styles, wb.date1904)
+                    if (sheet.colsTruncated) {
+                        warnings.add("Sheet \"${sheet.name}\" had columns beyond ${colName(MAX_COLS - 1)} that were omitted.")
+                    }
+                    if (sheet.truncated) {
+                        warnings.add("Sheet \"${sheet.name}\" exceeded $MAX_ROWS rows; extra rows were omitted.")
+                    }
                     if (sheet.rows.isEmpty()) continue
                     renderSheet(writer, sheet, styles, paints)
                 }
@@ -142,32 +163,42 @@ internal object XlsxToPdf {
                 pdf.close()
             }
         }
+        return warnings
     }
 
     // ---------------------------------------------------------------- parsing
 
-    private fun parseWorkbook(pkg: OoxmlPackage): List<SheetRef> {
+    internal fun parseWorkbookInfo(pkg: OoxmlPackage): WorkbookInfo {
         val list = ArrayList<SheetRef>()
-        val stream = pkg.open("xl/workbook.xml") ?: return list
+        var date1904 = false
+        val stream = pkg.open("xl/workbook.xml") ?: return WorkbookInfo(list, false)
         stream.use { s ->
             val p = Ooxml.parser(s)
             var ev = p.eventType
             while (ev != XmlPullParser.END_DOCUMENT) {
-                if (ev == XmlPullParser.START_TAG && p.name == "sheet") {
-                    val name = Ooxml.attr(p, "name") ?: "Sheet"
-                    val rid = Ooxml.attr(p, "r:id")
-                    val state = Ooxml.attr(p, "state")
-                    if (rid != null) {
-                        list.add(SheetRef(name, rid, state == "hidden" || state == "veryHidden"))
+                if (ev == XmlPullParser.START_TAG) {
+                    when (p.name) {
+                        "workbookPr" -> {
+                            val d = Ooxml.attr(p, "date1904")
+                            if (d == "1" || d.equals("true", ignoreCase = true)) date1904 = true
+                        }
+                        "sheet" -> {
+                            val name = Ooxml.attr(p, "name") ?: "Sheet"
+                            val rid = Ooxml.attr(p, "r:id")
+                            val state = Ooxml.attr(p, "state")
+                            if (rid != null) {
+                                list.add(SheetRef(name, rid, state == "hidden" || state == "veryHidden"))
+                            }
+                        }
                     }
                 }
                 ev = p.next()
             }
         }
-        return list
+        return WorkbookInfo(list, date1904)
     }
 
-    private fun parseSharedStrings(pkg: OoxmlPackage): List<String> {
+    internal fun parseSharedStrings(pkg: OoxmlPackage): List<String> {
         val list = ArrayList<String>()
         val stream = pkg.open("xl/sharedStrings.xml") ?: return list
         stream.use { s ->
@@ -202,7 +233,7 @@ internal object XlsxToPdf {
         return list
     }
 
-    private fun parseStyles(pkg: OoxmlPackage): Styles {
+    internal fun parseStyles(pkg: OoxmlPackage): Styles {
         val st = Styles()
         val stream = pkg.open("xl/styles.xml") ?: return st
         stream.use { s ->
@@ -228,12 +259,35 @@ internal object XlsxToPdf {
                             }
                         }
                         "font" -> {
-                            if (section == "fonts") fontIndex++
+                            if (section == "fonts") {
+                                fontIndex++
+                                st.fonts[fontIndex] = FontStyle()
+                            }
                         }
                         "b" -> {
                             if (section == "fonts" && fontIndex >= 0) {
                                 val v = Ooxml.attr(p, "val")
-                                if (v == null || v == "1" || v == "true") st.boldFonts.add(fontIndex)
+                                if (v == null || v == "1" || v == "true") st.fonts[fontIndex]?.bold = true
+                            }
+                        }
+                        "i" -> {
+                            if (section == "fonts" && fontIndex >= 0) {
+                                val v = Ooxml.attr(p, "val")
+                                if (v == null || v == "1" || v == "true") st.fonts[fontIndex]?.italic = true
+                            }
+                        }
+                        "u" -> {
+                            if (section == "fonts" && fontIndex >= 0) {
+                                val v = Ooxml.attr(p, "val")
+                                if (v == null || (v != "none" && v != "0" && v != "false")) {
+                                    st.fonts[fontIndex]?.underline = true
+                                }
+                            }
+                        }
+                        "color" -> {
+                            if (section == "fonts" && fontIndex >= 0) {
+                                val rgb = Ooxml.hexColor(Ooxml.attr(p, "rgb"))
+                                if (rgb != null) st.fonts[fontIndex]?.color = rgb
                             }
                         }
                         "fill" -> {
@@ -264,7 +318,11 @@ internal object XlsxToPdf {
                         }
                         "alignment" -> {
                             if (section == "cellXfs" && st.xfs.isNotEmpty()) {
-                                st.xfs[st.xfs.size - 1].halign = Ooxml.attr(p, "horizontal")
+                                val xf = st.xfs[st.xfs.size - 1]
+                                xf.halign = Ooxml.attr(p, "horizontal")
+                                xf.valign = Ooxml.attr(p, "vertical")
+                                val wrap = Ooxml.attr(p, "wrapText")
+                                if (wrap == "1" || wrap.equals("true", ignoreCase = true)) xf.wrapText = true
                             }
                         }
                     }
@@ -275,12 +333,13 @@ internal object XlsxToPdf {
         return st
     }
 
-    private fun parseSheet(
+    internal fun parseSheet(
         pkg: OoxmlPackage,
         path: String,
         name: String,
         shared: List<String>,
-        styles: Styles
+        styles: Styles,
+        date1904: Boolean = false
     ): Sheet {
         val sheet = Sheet(name)
         val stream = pkg.open(path) ?: return sheet
@@ -329,7 +388,7 @@ internal object XlsxToPdf {
                         }
                         "c" -> {
                             if (inRow) {
-                                val cell = parseCell(p, shared, styles, cells.size)
+                                val cell = parseCell(p, shared, styles, cells.size, date1904, sheet)
                                 if (cell != null) cells.add(cell)
                             }
                         }
@@ -375,7 +434,14 @@ internal object XlsxToPdf {
         return Pair(col - 1, row)
     }
 
-    private fun parseCell(p: XmlPullParser, shared: List<String>, styles: Styles, fallbackCol: Int): XCell? {
+    private fun parseCell(
+        p: XmlPullParser,
+        shared: List<String>,
+        styles: Styles,
+        fallbackCol: Int,
+        date1904: Boolean,
+        sheet: Sheet
+    ): XCell? {
         val ref = Ooxml.attr(p, "r")
         val type = Ooxml.attr(p, "t")
         val styleIdx = Ooxml.intAttr(p, "s") ?: 0
@@ -394,7 +460,10 @@ internal object XlsxToPdf {
                 "f" -> Ooxml.skip(p)
             }
         }
-        if (col >= MAX_COLS) return null
+        if (col >= MAX_COLS) {
+            sheet.colsTruncated = true
+            return null
+        }
         val xf = styles.xfs.getOrNull(styleIdx)
         var numeric = false
         val text: String = when (type) {
@@ -408,7 +477,7 @@ internal object XlsxToPdf {
             else -> {
                 numeric = true
                 val raw = v
-                if (raw == null || raw.isBlank()) "" else formatNumeric(raw.trim(), xf, styles)
+                if (raw == null || raw.isBlank()) "" else formatNumeric(raw.trim(), xf, styles, date1904)
             }
         }
         val hasFill = xf != null && styles.fills.containsKey(xf.fillId)
@@ -439,49 +508,91 @@ internal object XlsxToPdf {
 
     // ---------------------------------------------------------------- number formatting
 
-    private fun general(raw: String): String {
+    /**
+     * Preserves the full stored numeric representation from the XML cell value without rounding to
+     * 10 significant digits. Note: Excel itself stores IEEE-754 doubles (15 significant digits),
+     * while exact decimal/integer strings stored in XML are preserved verbatim here.
+     */
+    internal fun general(raw: String): String {
+        val trimmed = raw.trim()
         return try {
-            val rounded = BigDecimal(raw.trim()).round(MathContext(10))
-            val stripped = if (rounded.signum() == 0) BigDecimal.ZERO else rounded.stripTrailingZeros()
+            val bd = BigDecimal(trimmed)
+            val stripped = if (bd.signum() == 0) BigDecimal.ZERO else bd.stripTrailingZeros()
             stripped.toPlainString()
         } catch (e: NumberFormatException) {
-            raw
+            trimmed
         }
     }
 
-    private fun formatNumeric(raw: String, xf: Xf?, styles: Styles): String {
-        val value = raw.toDoubleOrNull() ?: return raw
+    internal fun formatNumeric(raw: String, xf: Xf?, styles: Styles, date1904: Boolean = false): String {
+        val trimmed = raw.trim()
         val id = xf?.numFmtId ?: 0
         val code = styles.numFmts[id]
-        if (isDateFormat(id, code)) return formatDate(value, id, code)
-        if (code != null && code.lowercase() == "general") return general(raw)
-        if (id == 0 && code == null) return general(raw)
+        if (isDateFormat(id, code)) {
+            val value = trimmed.toDoubleOrNull() ?: return trimmed
+            return formatDate(value, id, code, date1904)
+        }
+        if (code != null && code.equals("general", ignoreCase = true)) return general(trimmed)
+        if (id == 0 && code == null) return general(trimmed)
         val percent = id == 9 || id == 10 || (code != null && code.contains('%'))
         val decimals = decimalsFor(id, code)
-        if (decimals < 0 && !percent) return general(raw)
+        if (decimals < 0 && !percent) return general(trimmed)
         val thousands = id == 3 || id == 4 ||
             (code != null && (code.contains("#,#") || code.contains("#,0") || code.contains("0,0")))
-        var v = value
-        if (percent) v *= 100.0
-        val pattern = StringBuilder(if (thousands) "#,##0" else "0")
+        val bd = try {
+            BigDecimal(trimmed)
+        } catch (e: NumberFormatException) {
+            return trimmed
+        }
+        val scaled = if (percent) bd.multiply(BigDecimal(100)) else bd
         val d = if (decimals < 0) 0 else decimals
+        val rounded = scaled.setScale(d, RoundingMode.HALF_UP)
+        val pattern = StringBuilder(if (thousands) "#,##0" else "0")
         if (d > 0) {
             pattern.append('.')
             for (k in 0 until d) pattern.append('0')
         }
         val fmt = DecimalFormat(pattern.toString(), DecimalFormatSymbols(Locale.US))
-        var text = fmt.format(v)
+        fmt.isParseBigDecimal = true
+        var text = fmt.format(rounded)
         if (percent) text += "%"
-        return currencyPrefix(code) + text
+        val (prefix, suffix) = currencyAffixes(code)
+        return prefix + text + suffix
     }
 
-    private fun currencyPrefix(code: String?): String {
-        if (code == null) return ""
-        val symbols = "$\u20AC\u00A3\u00A5\u20B9"
-        for (ch in code) {
-            if (symbols.indexOf(ch) >= 0) return ch.toString()
+    private fun currencyAffixes(code: String?): Pair<String, String> {
+        if (code == null) return Pair("", "")
+        val section = code.substringBefore(';')
+        val bracketMatch = Regex("\\[\\$([^\\]-]+)(?:-[^\\]]*)?\\]").find(section)
+        if (bracketMatch != null) {
+            val sym = bracketMatch.groupValues[1]
+            if (sym.isNotEmpty()) {
+                val afterNum = section.indexOf('0') >= 0 && bracketMatch.range.first > section.indexOf('0')
+                return if (afterNum) Pair("", " $sym") else Pair(sym, "")
+            }
         }
-        return ""
+        val quotedMatch = Regex("\"([^\"]+)\"").find(section)
+        if (quotedMatch != null) {
+            val lit = quotedMatch.groupValues[1]
+            if (lit.isNotBlank()) {
+                val afterNum = section.indexOf('0') >= 0 && quotedMatch.range.first > section.indexOf('0')
+                return if (afterNum) {
+                    val spaced = if (lit.startsWith(" ")) lit else " $lit"
+                    Pair("", spaced)
+                } else {
+                    Pair(lit, "")
+                }
+            }
+        }
+        val symbols = "$\u20AC\u00A3\u00A5\u20B9\u00A2\u20A9\u20BD\u20BA\u20AB\u0E3F\u20B4\u20AA\u20A6\u20B1"
+        for (idx in section.indices) {
+            val ch = section[idx]
+            if (symbols.indexOf(ch) >= 0) {
+                val afterNum = section.indexOf('0') >= 0 && idx > section.indexOf('0')
+                return if (afterNum) Pair("", " $ch") else Pair(ch.toString(), "")
+            }
+        }
+        return Pair("", "")
     }
 
     private fun decimalsFor(id: Int, code: String?): Int {
@@ -519,7 +630,7 @@ internal object XlsxToPdf {
             (cleaned.contains("d") && cleaned.contains("m") && !cleaned.contains("0"))
     }
 
-    private fun formatDate(serial: Double, id: Int, code: String?): String {
+    internal fun formatDate(serial: Double, id: Int, code: String?, date1904: Boolean = false): String {
         val pattern = when (id) {
             14 -> "M/d/yyyy"
             15 -> "d-MMM-yy"
@@ -532,7 +643,8 @@ internal object XlsxToPdf {
             22 -> "M/d/yyyy H:mm"
             else -> if (code != null) excelToJavaPattern(code) else "yyyy-MM-dd"
         }
-        val millis = Math.round((serial - 25569.0) * 86400000.0)
+        val epochOffset = if (date1904) 24107.0 else 25569.0
+        val millis = Math.round((serial - epochOffset) * 86400000.0)
         return try {
             val f = SimpleDateFormat(pattern, Locale.US)
             f.timeZone = TimeZone.getTimeZone("UTC")
@@ -682,6 +794,75 @@ internal object XlsxToPdf {
         return y + 6f
     }
 
+    private fun measureRowHeight(
+        sheet: Sheet,
+        styles: Styles,
+        paints: Paints,
+        row: XRow,
+        widths: FloatArray,
+        c0: Int,
+        c1: Int
+    ): Float {
+        var h = row.height ?: sheet.defaultRowHeight
+        val byCol = HashMap<Int, XCell>()
+        for (c in row.cells) byCol[c.col] = c
+        val segs = buildSegments(sheet, row, widths, c0, c1, 0f)
+        for (idx in segs.indices) {
+            val seg = segs[idx]
+            val cell = byCol[seg.col] ?: continue
+            if (cell.text.isEmpty()) continue
+            val xf = styles.xfs.getOrNull(cell.style)
+            val fStyle = if (xf != null) styles.fonts[xf.fontId] else null
+            val paint = TextPaint(if (fStyle?.bold == true) paints.bold else paints.normal)
+            val align = xf?.halign ?: (if (cell.numeric) "right" else "left")
+            var room = seg.w
+            if (align == "left" && !cell.numeric && xf?.wrapText != true) {
+                var next = idx + 1
+                while (next < segs.size) {
+                    val nc = byCol[segs[next].col]
+                    if (nc != null && nc.text.isNotEmpty()) break
+                    room += segs[next].w
+                    next++
+                }
+            }
+            val innerW = (room - 6f).toInt().coerceAtLeast(10)
+            val needsWrap = xf?.wrapText == true || cell.text.contains('\n') || paint.measureText(cell.text) > innerW
+            if (needsWrap) {
+                val layout = StaticLayout.Builder.obtain(cell.text, 0, cell.text.length, paint, innerW)
+                    .setIncludePad(false)
+                    .build()
+                val needed = layout.height + 6f
+                if (needed > h) h = needed
+            }
+        }
+        return h.coerceAtMost(400f)
+    }
+
+    private fun buildSegments(
+        sheet: Sheet,
+        row: XRow,
+        widths: FloatArray,
+        c0: Int,
+        c1: Int,
+        left: Float
+    ): List<Seg> {
+        val segs = ArrayList<Seg>()
+        var col = c0
+        var x = left
+        while (col < c1) {
+            val merge = sheet.merges[mergeKey(row.index, col)]
+            var span = if (merge != null) merge[1] else 1
+            if (col + span > c1) span = c1 - col
+            if (span < 1) span = 1
+            var segW = 0f
+            for (k in col until col + span) segW += widths[k]
+            if (segW > 0f) segs.add(Seg(col, span, x, segW))
+            x += segW
+            col += span
+        }
+        return segs
+    }
+
     private fun renderStrip(
         w: PageWriter,
         sheet: Sheet,
@@ -699,7 +880,7 @@ internal object XlsxToPdf {
             val gap = row.index - prevRow - 1
             if (gap > 0) y += gap.coerceAtMost(2) * sheet.defaultRowHeight
             prevRow = row.index
-            val h = row.height ?: sheet.defaultRowHeight
+            val h = measureRowHeight(sheet, styles, paints, row, widths, c0, c1)
             if (y + h > w.pageH - w.margin) {
                 canvas = w.newPage()
                 y = drawTitle(canvas, w, paints, sheet.name, c0, c1, multi)
@@ -707,12 +888,16 @@ internal object XlsxToPdf {
             drawRow(canvas, sheet, styles, paints, row, widths, c0, c1, w.margin, y, h)
             y += h
         }
-        if (sheet.truncated) {
-            if (y + 14f > w.pageH - w.margin) {
+        if (sheet.truncated || sheet.colsTruncated) {
+            if (y + 16f > w.pageH - w.margin) {
                 canvas = w.newPage()
                 y = w.margin + 12f
             }
-            canvas.drawText("Only the first $MAX_ROWS rows are shown.", w.margin, y + 12f, paints.sub)
+            val note = buildString {
+                if (sheet.truncated) append("Only the first $MAX_ROWS rows are shown. ")
+                if (sheet.colsTruncated) append("Only columns A to ${colName(MAX_COLS - 1)} are shown.")
+            }.trim()
+            canvas.drawText(note, w.margin, y + 12f, paints.sub)
         }
     }
 
@@ -731,21 +916,7 @@ internal object XlsxToPdf {
     ) {
         val byCol = HashMap<Int, XCell>()
         for (c in row.cells) byCol[c.col] = c
-
-        val segs = ArrayList<Seg>()
-        var col = c0
-        var x = left
-        while (col < c1) {
-            val merge = sheet.merges[mergeKey(row.index, col)]
-            var span = if (merge != null) merge[1] else 1
-            if (col + span > c1) span = c1 - col
-            if (span < 1) span = 1
-            var segW = 0f
-            for (k in col until col + span) segW += widths[k]
-            if (segW > 0f) segs.add(Seg(col, span, x, segW))
-            x += segW
-            col += span
-        }
+        val segs = buildSegments(sheet, row, widths, c0, c1, left)
 
         for (seg in segs) {
             val cell = byCol[seg.col]
@@ -763,11 +934,22 @@ internal object XlsxToPdf {
             val cell = byCol[seg.col] ?: continue
             if (cell.text.isEmpty()) continue
             val xf = styles.xfs.getOrNull(cell.style)
-            val bold = xf != null && styles.boldFonts.contains(xf.fontId)
-            val paint = if (bold) paints.bold else paints.normal
+            val fStyle = if (xf != null) styles.fonts[xf.fontId] else null
+            val paint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+            paint.textSize = 9f
+            paint.color = fStyle?.color ?: Color.BLACK
+            val styleFlags = when {
+                fStyle?.bold == true && fStyle.italic -> Typeface.BOLD_ITALIC
+                fStyle?.bold == true -> Typeface.BOLD
+                fStyle?.italic == true -> Typeface.ITALIC
+                else -> Typeface.NORMAL
+            }
+            if (styleFlags != Typeface.NORMAL) paint.typeface = Typeface.create(Typeface.DEFAULT, styleFlags)
+            if (fStyle?.underline == true) paint.isUnderlineText = true
+
             val align = xf?.halign ?: (if (cell.numeric) "right" else "left")
             var room = seg.w
-            if (align == "left" && !cell.numeric) {
+            if (align == "left" && !cell.numeric && xf?.wrapText != true) {
                 var next = idx + 1
                 while (next < segs.size) {
                     val nc = byCol[segs[next].col]
@@ -776,20 +958,42 @@ internal object XlsxToPdf {
                     next++
                 }
             }
-            val text = TextUtils.ellipsize(
-                cell.text.replace('\n', ' '),
-                paint,
-                (room - 6f).coerceAtLeast(1f),
-                TextUtils.TruncateAt.END
-            ).toString()
-            val tw = paint.measureText(text)
-            val tx = when (align) {
-                "center" -> seg.x + (seg.w - tw) / 2f
-                "right" -> seg.x + seg.w - 3f - tw
-                else -> seg.x + 3f
+            val innerW = (room - 6f).toInt().coerceAtLeast(10)
+            val needsWrap = xf?.wrapText == true || cell.text.contains('\n') || paint.measureText(cell.text) > innerW
+            if (needsWrap) {
+                val layoutAlign = when (align) {
+                    "center" -> Layout.Alignment.ALIGN_CENTER
+                    "right" -> Layout.Alignment.ALIGN_OPPOSITE
+                    else -> Layout.Alignment.ALIGN_NORMAL
+                }
+                val layout = StaticLayout.Builder.obtain(cell.text, 0, cell.text.length, paint, innerW)
+                    .setAlignment(layoutAlign)
+                    .setIncludePad(false)
+                    .build()
+                val ty = when (xf?.valign) {
+                    "top" -> y + 3f
+                    "bottom" -> (y + h - layout.height - 3f).coerceAtLeast(y + 1f)
+                    else -> y + ((h - layout.height) / 2f).coerceAtLeast(1f)
+                }
+                canvas.save()
+                canvas.clipRect(seg.x, y, seg.x + room, y + h)
+                canvas.translate(seg.x + 3f, ty)
+                layout.draw(canvas)
+                canvas.restore()
+            } else {
+                val tw = paint.measureText(cell.text)
+                val tx = when (align) {
+                    "center" -> seg.x + (seg.w - tw) / 2f
+                    "right" -> seg.x + seg.w - 3f - tw
+                    else -> seg.x + 3f
+                }
+                val ty = when (xf?.valign) {
+                    "top" -> y + paint.textSize + 2f
+                    "bottom" -> y + h - 3f
+                    else -> y + (h + paint.textSize) / 2f - 2f
+                }
+                canvas.drawText(cell.text, tx, ty, paint)
             }
-            val ty = y + (h + paint.textSize) / 2f - 2f
-            canvas.drawText(text, tx, ty, paint)
         }
     }
 }

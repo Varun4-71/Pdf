@@ -125,27 +125,53 @@ object PdfEngine {
     }
 
     fun getFileSize(context: Context, uri: Uri): Long {
-        var size: Long = 0
+        var size: Long = 0L
         try {
+            if (uri.scheme == "file") {
+                val path = uri.path
+                if (path != null) {
+                    val f = File(path)
+                    if (f.exists() && f.isFile) return f.length().coerceAtLeast(0L)
+                }
+            }
             if (uri.scheme == "content") {
-                context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
                     if (cursor.moveToFirst()) {
                         val index = cursor.getColumnIndex(OpenableColumns.SIZE)
-                        if (index != -1) {
-                            size = cursor.getLong(index)
+                        if (index != -1 && !cursor.isNull(index)) {
+                            val reported = cursor.getLong(index)
+                            if (reported > 0L) size = reported
                         }
                     }
                 }
             }
-            if (size <= 0) {
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    size = stream.available().toLong()
+            if (size <= 0L) {
+                try {
+                    context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                        val stat = pfd.statSize
+                        if (stat >= 0L) size = stat
+                    }
+                } catch (_: Exception) {
+                    // Provider may not expose a file descriptor; fall back to stream counting.
                 }
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
+            if (size <= 0L) {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val buffer = ByteArray(16 * 1024)
+                    var total = 0L
+                    val maxCountBytes = 512L * 1024L * 1024L
+                    while (total < maxCountBytes) {
+                        val read = stream.read(buffer)
+                        if (read <= 0) break
+                        total += read
+                    }
+                    size = total
+                }
+            }
+        } catch (_: Exception) {
+            return 0L
         }
-        return size
+        return size.coerceAtLeast(0L)
     }
 
     fun formatFileSize(bytes: Long): String {
@@ -171,6 +197,39 @@ object PdfEngine {
             throw IllegalStateException("This file is damaged, invalid, or not a supported PDF.", e)
         } catch (e: IllegalArgumentException) {
             throw IllegalStateException("This file is not a valid PDF document.", e)
+        }
+    }
+
+    internal fun checkModifyPermission(doc: PDDocument, action: String = "edit this PDF") {
+        if (doc.isEncrypted) {
+            val perm = doc.currentAccessPermission
+            if (perm != null && !perm.canModify()) {
+                throw SecurityException(
+                    "Editing is restricted on this PDF. The document's security permissions do not allow you to $action."
+                )
+            }
+        }
+    }
+
+    internal fun checkAssemblePermission(doc: PDDocument, action: String = "rearrange or extract pages from this PDF") {
+        if (doc.isEncrypted) {
+            val perm = doc.currentAccessPermission
+            if (perm != null && !perm.canAssembleDocument() && !perm.canModify()) {
+                throw SecurityException(
+                    "Page assembly is restricted on this PDF. The document's security permissions do not allow you to $action."
+                )
+            }
+        }
+    }
+
+    internal fun checkExtractPermission(doc: PDDocument, action: String = "extract content from this PDF") {
+        if (doc.isEncrypted) {
+            val perm = doc.currentAccessPermission
+            if (perm != null && !perm.canExtractContent()) {
+                throw SecurityException(
+                    "Content extraction is restricted on this PDF. The document's security permissions do not allow you to $action."
+                )
+            }
         }
     }
 
@@ -366,6 +425,7 @@ object PdfEngine {
 
         try {
             loadPdfSafely(tempSource).use { doc ->
+                checkModifyPermission(doc, "compress this PDF")
                 val pageCount = doc.numberOfPages
                 if (pageCount <= 0) {
                     throw IllegalStateException("This PDF has no pages.")
@@ -554,6 +614,7 @@ object PdfEngine {
 
         try {
             loadPdfSafely(tempSource).use { doc ->
+                checkModifyPermission(doc, "edit metadata on this PDF")
                 onProgress(0.5f, "Updating document properties...")
                 val info = doc.documentInformation ?: PDDocumentInformation()
                 info.title = metadata.title
@@ -966,6 +1027,7 @@ object PdfEngine {
 
         try {
             loadPdfSafely(tempSource).use { doc ->
+                checkModifyPermission(doc, "add page numbers to this PDF")
                 val totalPages = doc.numberOfPages
                 if (totalPages <= 0) {
                     throw IllegalStateException("This PDF has no pages.")

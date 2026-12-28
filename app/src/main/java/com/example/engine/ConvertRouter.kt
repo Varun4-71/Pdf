@@ -38,9 +38,13 @@ object ConvertRouter {
         }
     }
 
+    @Volatile
+    var lastWarnings: List<String> = emptyList()
+        private set
+
     /**
      * Converts one file to a PDF in the cache and returns it. PDFs are copied unchanged.
-     * Runs off the main thread.
+     * Runs off the main thread. Any non-fatal conversion notices are stored in [lastWarnings].
      */
     suspend fun toPdf(
         context: Context,
@@ -50,6 +54,7 @@ object ConvertRouter {
         imageOptions: ImagePdfOptionsHolder = ImagePdfOptionsHolder()
     ): File = withContext(Dispatchers.IO) {
         PdfEngine.initialize(context)
+        lastWarnings = emptyList()
         val base = FileUtils.baseNameOf(name)
         when (kind) {
             FileKind.PDF -> FileUtils.copyToCache(context, uri, "pdf", base)
@@ -57,7 +62,7 @@ object ConvertRouter {
                 val src = FileUtils.copyToCache(context, uri, "docx", "word")
                 val out = FileUtils.newFile(context, base, "pdf")
                 try {
-                    DocxToPdf.convert(src, out)
+                    lastWarnings = DocxToPdf.convert(src, out)
                 } catch (e: Exception) {
                     throw IOException("\"$name\" could not be read as a Word document. ${e.message ?: ""}".trim())
                 } finally {
@@ -69,7 +74,7 @@ object ConvertRouter {
                 val src = FileUtils.copyToCache(context, uri, "xlsx", "sheet")
                 val out = FileUtils.newFile(context, base, "pdf")
                 try {
-                    XlsxToPdf.convert(src, out)
+                    lastWarnings = XlsxToPdf.convert(src, out)
                 } catch (e: Exception) {
                     throw IOException("\"$name\" could not be read as an Excel workbook. ${e.message ?: ""}".trim())
                 } finally {

@@ -12,6 +12,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.style.AbsoluteSizeSpan
 import android.text.style.ForegroundColorSpan
+import android.text.style.LeadingMarginSpan
 import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
@@ -68,7 +69,13 @@ internal object DocxToPdf {
         }
     }
 
-    private class StyleDef(val basedOn: String?, val run: RunProps, val para: ParaProps)
+    private class StyleDef(
+        val basedOn: String?,
+        val run: RunProps,
+        val para: ParaProps,
+        val numId: String? = null,
+        val ilvl: Int? = null
+    )
 
     private class StyleSheet {
         val styles = HashMap<String, StyleDef>()
@@ -131,7 +138,18 @@ internal object DocxToPdf {
         var mRight = 56f
         var sectionSeen = false
         val blocks = ArrayList<Block>()
+        val unsupported = LinkedHashSet<String>()
     }
+
+    internal class ParsedSummary(
+        val paragraphCount: Int,
+        val tableCount: Int,
+        val hasStyleNumbering: Boolean,
+        val equationTexts: List<String>,
+        val tableImageCount: Int,
+        val firstLineIndents: List<Float>,
+        val warnings: List<String>
+    )
 
     private class RenderState {
         val counters = HashMap<String, IntArray>()
@@ -141,7 +159,7 @@ internal object DocxToPdf {
 
     // ---------------------------------------------------------------- entry point
 
-    fun convert(input: File, output: File) {
+    fun convert(input: File, output: File): List<String> {
         OoxmlPackage(input).use { pkg ->
             if (!pkg.has("word/document.xml")) {
                 throw IOException("This file is not a valid .docx document.")
@@ -152,6 +170,51 @@ internal object DocxToPdf {
             val doc = Doc(pkg, rels, sheet, numbering)
             parseDocument(doc)
             writePdf(doc, output)
+            return doc.unsupported.toList()
+        }
+    }
+
+    internal fun parseForTest(input: File): ParsedSummary {
+        OoxmlPackage(input).use { pkg ->
+            val sheet = parseStyles(pkg)
+            val numbering = parseNumbering(pkg)
+            val rels = Ooxml.relationships(pkg, "word/_rels/document.xml.rels")
+            val doc = Doc(pkg, rels, sheet, numbering)
+            parseDocument(doc)
+            var pCount = 0
+            var tCount = 0
+            var hasStyleNum = false
+            val equations = ArrayList<String>()
+            var tableImages = 0
+            val firstLines = ArrayList<Float>()
+            for (b in doc.blocks) {
+                val p = b.para
+                if (p != null) {
+                    pCount++
+                    val effNum = resolveNumbering(p.info, doc)
+                    if (p.info.numId == null && effNum.first != null && effNum.first != "0") hasStyleNum = true
+                    p.resolved.firstLine?.let { if (it > 0f) firstLines.add(it) }
+                    for (r in p.runs) {
+                        if (r.kind == 0 && r.italic && r.family == "serif" && r.text.isNotBlank()) {
+                            equations.add(r.text)
+                        }
+                    }
+                }
+                val rows = b.rows
+                if (rows != null) {
+                    tCount++
+                    for (row in rows) {
+                        for (cell in row.cells) {
+                            for (cp in cell.paras) {
+                                for (r in cp.runs) {
+                                    if (r.kind == 2) tableImages++
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return ParsedSummary(pCount, tCount, hasStyleNum, equations, tableImages, firstLines, doc.unsupported.toList())
         }
     }
 
@@ -207,7 +270,7 @@ internal object DocxToPdf {
             }
         }
         if (id.isNotEmpty()) {
-            sheet.styles[id] = StyleDef(basedOn, run, info.props)
+            sheet.styles[id] = StyleDef(basedOn, run, info.props, info.numId, if (info.numId != null) info.ilvl else null)
             if (type == "paragraph" && isDefault) sheet.defaultParaId = id
         }
     }
@@ -416,12 +479,127 @@ internal object DocxToPdf {
             when (p.name) {
                 "w:pPr" -> parsePPr(p, info, d)
                 "w:r" -> parseRun(p, d, info, runs, extras)
+                "m:oMath", "m:oMathPara" -> {
+                    val expr = extractMathText(p)
+                    if (expr.isNotBlank()) {
+                        val eff = effectiveRun(d, info, RunProps())
+                        runs.add(
+                            Run(
+                                expr,
+                                eff.bold == true,
+                                true,
+                                false,
+                                false,
+                                eff.sizePt ?: 11f,
+                                eff.color ?: Color.BLACK,
+                                "serif",
+                                0, null, 0f, 0f
+                            )
+                        )
+                    }
+                }
                 "mc:Fallback" -> Ooxml.skip(p)
                 "w:txbxContent" -> parseNested(p, d, extras)
+                "w:object" -> {
+                    d.unsupported.add("Embedded OLE objects were skipped.")
+                    Ooxml.skip(p)
+                }
+                "c:chart" -> {
+                    d.unsupported.add("Charts were skipped.")
+                    Ooxml.skip(p)
+                }
+                "dgm:relIds" -> {
+                    d.unsupported.add("SmartArt diagrams were skipped.")
+                    Ooxml.skip(p)
+                }
+                "w:footnoteReference", "w:endnoteReference" -> {
+                    d.unsupported.add("Footnotes/endnotes are not rendered separately.")
+                    Ooxml.skip(p)
+                }
+                "w:commentReference" -> {
+                    d.unsupported.add("Review comments were skipped.")
+                    Ooxml.skip(p)
+                }
             }
         }
         out.add(Block(Para(runs, info, resolveParaProps(info, d)), null, null))
         out.addAll(extras)
+    }
+
+    private fun extractMathText(p: XmlPullParser): String {
+        val depth = p.depth
+        val sb = StringBuilder()
+        while (true) {
+            val ev = p.next()
+            if (ev == XmlPullParser.END_DOCUMENT) break
+            if (ev == XmlPullParser.END_TAG && p.depth == depth) break
+            if (ev != XmlPullParser.START_TAG) continue
+            when (p.name) {
+                "m:t" -> sb.append(p.nextText())
+                "m:f" -> {
+                    val fDepth = p.depth
+                    var num = ""
+                    var den = ""
+                    while (true) {
+                        val fe = p.next()
+                        if (fe == XmlPullParser.END_DOCUMENT) break
+                        if (fe == XmlPullParser.END_TAG && p.depth == fDepth) break
+                        if (fe != XmlPullParser.START_TAG) continue
+                        when (p.name) {
+                            "m:num" -> num = extractMathText(p)
+                            "m:den" -> den = extractMathText(p)
+                        }
+                    }
+                    sb.append("(").append(num).append(")/(").append(den).append(")")
+                }
+                "m:sSup" -> {
+                    val sDepth = p.depth
+                    var base = ""
+                    var sup = ""
+                    while (true) {
+                        val se = p.next()
+                        if (se == XmlPullParser.END_DOCUMENT) break
+                        if (se == XmlPullParser.END_TAG && p.depth == sDepth) break
+                        if (se != XmlPullParser.START_TAG) continue
+                        when (p.name) {
+                            "m:e" -> base = extractMathText(p)
+                            "m:sup" -> sup = extractMathText(p)
+                        }
+                    }
+                    sb.append(base).append("^(").append(sup).append(")")
+                }
+                "m:sSub" -> {
+                    val sDepth = p.depth
+                    var base = ""
+                    var sub = ""
+                    while (true) {
+                        val se = p.next()
+                        if (se == XmlPullParser.END_DOCUMENT) break
+                        if (se == XmlPullParser.END_TAG && p.depth == sDepth) break
+                        if (se != XmlPullParser.START_TAG) continue
+                        when (p.name) {
+                            "m:e" -> base = extractMathText(p)
+                            "m:sub" -> sub = extractMathText(p)
+                        }
+                    }
+                    sb.append(base).append("_(").append(sub).append(")")
+                }
+                "m:rad" -> {
+                    val rDepth = p.depth
+                    var expr = ""
+                    while (true) {
+                        val re = p.next()
+                        if (re == XmlPullParser.END_DOCUMENT) break
+                        if (re == XmlPullParser.END_TAG && p.depth == rDepth) break
+                        if (re == XmlPullParser.START_TAG && p.name == "m:e") {
+                            expr = extractMathText(p)
+                        }
+                    }
+                    sb.append("\u221A(").append(expr).append(")")
+                }
+            }
+        }
+        return sb.toString()
     }
 
     private fun parseNested(p: XmlPullParser, d: Doc, out: MutableList<Block>) {
@@ -491,6 +669,18 @@ internal object DocxToPdf {
                     emitText()
                     parseDrawing(p, d, runs, extras)
                 }
+                "w:object" -> {
+                    d.unsupported.add("Embedded OLE objects were skipped.")
+                    Ooxml.skip(p)
+                }
+                "w:footnoteReference", "w:endnoteReference" -> {
+                    d.unsupported.add("Footnotes/endnotes are not rendered separately.")
+                    Ooxml.skip(p)
+                }
+                "w:commentReference" -> {
+                    d.unsupported.add("Review comments were skipped.")
+                    Ooxml.skip(p)
+                }
                 "mc:Fallback" -> Ooxml.skip(p)
                 "w:txbxContent" -> parseNested(p, d, extras)
             }
@@ -515,6 +705,14 @@ internal object DocxToPdf {
                 }
                 "a:blip" -> {
                     if (rid == null) rid = Ooxml.attr(p, "r:embed")
+                }
+                "c:chart" -> {
+                    d.unsupported.add("Charts were skipped.")
+                    Ooxml.skip(p)
+                }
+                "dgm:relIds" -> {
+                    d.unsupported.add("SmartArt diagrams were skipped.")
+                    Ooxml.skip(p)
                 }
                 "w:txbxContent" -> parseNested(p, d, extras)
                 "mc:Fallback" -> Ooxml.skip(p)
@@ -624,6 +822,22 @@ internal object DocxToPdf {
         return out
     }
 
+    private fun resolveNumbering(info: ParaInfo, d: Doc): Pair<String?, Int> {
+        var numId: String? = null
+        var ilvl = 0
+        for (def in styleChain(d, info.styleId ?: d.sheet.defaultParaId)) {
+            if (def.numId != null) {
+                numId = def.numId
+                ilvl = def.ilvl ?: ilvl
+            }
+        }
+        if (info.numId != null) {
+            numId = info.numId
+            ilvl = info.ilvl
+        }
+        return Pair(numId, ilvl)
+    }
+
     // ---------------------------------------------------------------- rendering
 
     private fun writePdf(d: Doc, output: File) {
@@ -705,15 +919,16 @@ internal object DocxToPdf {
         val props = para.resolved
         val info = para.info
         val align = alignmentOf(props.align)
-        val numId = info.numId
+        val (numId, numLevel) = resolveNumbering(info, d)
         var label: String? = null
         if (numId != null && numId != "0") {
-            label = nextLabel(d, numId, info.ilvl, state)
+            label = nextLabel(d, numId, numLevel, state)
         }
         var left = props.left ?: 0f
         var hanging = props.hanging ?: 0f
+        val firstLine = props.firstLine ?: 0f
         if (label != null && left <= 0f) {
-            left = 20f * (info.ilvl + 1)
+            left = 20f * (numLevel + 1)
             hanging = 16f
         }
         left = left.coerceIn(0f, flow.contentWidth * 0.6f)
@@ -728,10 +943,16 @@ internal object DocxToPdf {
         val width = (flow.contentWidth - left).roundToInt().coerceAtLeast(48)
         var labelPending: String? = label
         var hasContent = false
+        var firstBlockInPara = true
 
         fun flush() {
             if (sb.isEmpty()) return
             applyPendingBreak(flow, state)
+            if (firstBlockInPara && firstLine > 0f && labelPending == null) {
+                val indentPx = firstLine.roundToInt().coerceIn(0, (width * 0.4f).roundToInt())
+                sb.setSpan(LeadingMarginSpan.Standard(indentPx, 0), 0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            firstBlockInPara = false
             val layout = StaticLayout.Builder.obtain(sb, 0, sb.length, basePaint(), width)
                 .setAlignment(align)
                 .setLineSpacing(0f, 1.1f)
@@ -740,7 +961,7 @@ internal object DocxToPdf {
             flow.ensureSpace(layout.getLineBottom(0).toFloat())
             val lab = labelPending
             if (lab != null) {
-                drawLabel(flow, lab, flow.marginL + left - hanging, layout)
+                drawLabel(flow, lab, flow.marginL + (left - hanging).coerceAtLeast(0f), layout)
                 labelPending = null
             }
             flow.drawLayout(layout, flow.marginL + left)
@@ -814,17 +1035,52 @@ internal object DocxToPdf {
         return bmp
     }
 
-    private fun layoutPlain(para: Para, width: Int): StaticLayout? {
+    private sealed class CellItem(val height: Float) {
+        class Text(val layout: StaticLayout) : CellItem(layout.height.toFloat())
+        class Picture(val bitmap: Bitmap, val drawW: Float, val drawH: Float) : CellItem(drawH)
+    }
+
+    private fun buildCellItems(
+        d: Doc,
+        para: Para,
+        widthPx: Float,
+        state: RenderState
+    ): List<CellItem> {
+        val items = ArrayList<CellItem>()
+        val safeW = widthPx.roundToInt().coerceAtLeast(16)
         val sb = SpannableStringBuilder()
-        for (r in para.runs) {
-            if (r.kind == 0) appendRun(sb, r)
+
+        fun flushText() {
+            if (sb.isEmpty()) return
+            val layout = StaticLayout.Builder.obtain(sb, 0, sb.length, basePaint(), safeW)
+                .setAlignment(alignmentOf(para.resolved.align))
+                .setLineSpacing(0f, 1.05f)
+                .setIncludePad(false)
+                .build()
+            items.add(CellItem.Text(layout))
+            sb.clear()
         }
-        if (sb.isEmpty()) return null
-        return StaticLayout.Builder.obtain(sb, 0, sb.length, basePaint(), width)
-            .setAlignment(alignmentOf(para.resolved.align))
-            .setLineSpacing(0f, 1.05f)
-            .setIncludePad(false)
-            .build()
+
+        for (r in para.runs) {
+            if (r.kind == 0) {
+                appendRun(sb, r)
+            } else if (r.kind == 2 && r.imageRid != null) {
+                flushText()
+                val bmp = loadBitmap(d, r.imageRid, state)
+                if (bmp != null) {
+                    var iw = if (r.imageW > 0f) r.imageW else bmp.width.toFloat()
+                    var ih = if (r.imageH > 0f) r.imageH else bmp.height.toFloat()
+                    val maxW = safeW.toFloat()
+                    if (iw > maxW) {
+                        ih *= maxW / iw
+                        iw = maxW
+                    }
+                    items.add(CellItem.Picture(bmp, iw, ih))
+                }
+            }
+        }
+        flushText()
+        return items
     }
 
     private fun renderTable(d: Doc, block: Block, flow: PdfFlow, state: RenderState) {
@@ -857,7 +1113,7 @@ internal object DocxToPdf {
         flow.y += 2f
 
         for (row in rows) {
-            val layouts = ArrayList<List<StaticLayout>>()
+            val cellItems = ArrayList<List<CellItem>>()
             val cellWidths = ArrayList<Float>()
             var col = 0
             var rowH = 14f
@@ -867,35 +1123,118 @@ internal object DocxToPdf {
                 for (k in col until last) w += widths[k]
                 col += cell.span
                 cellWidths.add(w)
-                val list = ArrayList<StaticLayout>()
+                val list = ArrayList<CellItem>()
                 var h = pad * 2
                 for (para in cell.paras) {
-                    val layout = layoutPlain(para, (w - pad * 2).roundToInt().coerceAtLeast(16))
-                    if (layout != null) {
-                        list.add(layout)
-                        h += layout.height
+                    val built = buildCellItems(d, para, w - pad * 2, state)
+                    for (item in built) {
+                        list.add(item)
+                        h += item.height
                     }
                 }
-                layouts.add(list)
+                cellItems.add(list)
                 if (h > rowH) rowH = h
             }
-            flow.ensureSpace(rowH.coerceAtMost(flow.contentHeight))
-            val c = flow.canvas()
-            var x = flow.marginL
-            for (i in row.cells.indices) {
-                val w = cellWidths[i]
-                c.drawRect(x, flow.y, x + w, flow.y + rowH, border)
-                var yy = flow.y + pad
-                for (layout in layouts[i]) {
-                    c.save()
-                    c.translate(x + pad, yy)
-                    layout.draw(c)
-                    c.restore()
-                    yy += layout.height
+            if (rowH <= flow.contentHeight) {
+                flow.ensureSpace(rowH)
+                val c = flow.canvas()
+                var x = flow.marginL
+                for (i in row.cells.indices) {
+                    val w = cellWidths[i]
+                    c.drawRect(x, flow.y, x + w, flow.y + rowH, border)
+                    var yy = flow.y + pad
+                    for (item in cellItems[i]) {
+                        when (item) {
+                            is CellItem.Text -> {
+                                c.save()
+                                c.translate(x + pad, yy)
+                                item.layout.draw(c)
+                                c.restore()
+                            }
+                            is CellItem.Picture -> {
+                                val dest = android.graphics.RectF(x + pad, yy, x + pad + item.drawW, yy + item.drawH)
+                                c.drawBitmap(item.bitmap, null, dest, Paint(Paint.FILTER_BITMAP_FLAG))
+                            }
+                        }
+                        yy += item.height
+                    }
+                    x += w
                 }
-                x += w
+                flow.y += rowH
+            } else {
+                // Paginate oversized table rows instead of clipping content below the page margin.
+                val itemIdx = IntArray(row.cells.size)
+                val lineIdx = IntArray(row.cells.size)
+                while (true) {
+                    var anyRemaining = false
+                    for (i in row.cells.indices) {
+                        if (itemIdx[i] < cellItems[i].size) {
+                            anyRemaining = true
+                            break
+                        }
+                    }
+                    if (!anyRemaining) break
+                    if (flow.remaining() < 24f) flow.newPage()
+                    val sliceTop = flow.y
+                    val maxBottom = flow.marginT + flow.contentHeight
+                    var sliceHeight = 14f
+                    var x = flow.marginL
+                    val c = flow.canvas()
+                    val colXs = FloatArray(row.cells.size)
+                    for (i in row.cells.indices) {
+                        colXs[i] = x
+                        x += cellWidths[i]
+                    }
+                    for (i in row.cells.indices) {
+                        var yy = sliceTop + pad
+                        while (itemIdx[i] < cellItems[i].size) {
+                            val item = cellItems[i][itemIdx[i]]
+                            when (item) {
+                                is CellItem.Picture -> {
+                                    val drawH = item.drawH.coerceAtMost(flow.contentHeight - pad * 2)
+                                    if (yy + drawH > maxBottom && yy > sliceTop + pad) break
+                                    val dest = android.graphics.RectF(colXs[i] + pad, yy, colXs[i] + pad + item.drawW, yy + drawH)
+                                    c.drawBitmap(item.bitmap, null, dest, Paint(Paint.FILTER_BITMAP_FLAG))
+                                    yy += drawH
+                                    itemIdx[i]++
+                                    lineIdx[i] = 0
+                                }
+                                is CellItem.Text -> {
+                                    val layout = item.layout
+                                    var drewLine = false
+                                    while (lineIdx[i] < layout.lineCount) {
+                                        val top = layout.getLineTop(lineIdx[i])
+                                        val bot = layout.getLineBottom(lineIdx[i])
+                                        val lh = (bot - top).toFloat()
+                                        if (yy + lh > maxBottom && drewLine) break
+                                        if (yy + lh > maxBottom && yy > sliceTop + pad) break
+                                        c.save()
+                                        c.translate(colXs[i] + pad, yy - top)
+                                        c.clipRect(0f, top.toFloat(), layout.width.toFloat(), bot.toFloat())
+                                        layout.draw(c)
+                                        c.restore()
+                                        yy += lh
+                                        lineIdx[i]++
+                                        drewLine = true
+                                    }
+                                    if (lineIdx[i] >= layout.lineCount) {
+                                        itemIdx[i]++
+                                        lineIdx[i] = 0
+                                    } else {
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                        val used = (yy + pad) - sliceTop
+                        if (used > sliceHeight) sliceHeight = used
+                    }
+                    for (i in row.cells.indices) {
+                        c.drawRect(colXs[i], sliceTop, colXs[i] + cellWidths[i], sliceTop + sliceHeight, border)
+                    }
+                    flow.y = sliceTop + sliceHeight
+                }
             }
-            flow.y += rowH
         }
         flow.y += 6f
     }

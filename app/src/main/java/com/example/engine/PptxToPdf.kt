@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
@@ -20,9 +21,12 @@ import org.xmlpull.v1.XmlPullParser
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Converts a .pptx presentation to PDF: one page per slide, using the slide's own size.
@@ -69,6 +73,8 @@ internal object PptxToPdf {
         var chExtW = 0f
         var chExtH = 0f
         var rot = 0f
+        var flipH = false
+        var flipV = false
     }
 
     private class PRun(
@@ -91,14 +97,25 @@ internal object PptxToPdf {
         val indent: Float?
     )
 
-    private class TableCell(val paras: List<PPara>, val fill: Int?, val span: Int, val merged: Boolean)
+    private class TableCell(
+        val paras: List<PPara>,
+        val fill: Int?,
+        val span: Int,
+        val merged: Boolean,
+        val rowSpan: Int = 1,
+        val vMerged: Boolean = false
+    )
 
     private class TableData(val colW: List<Float>, val rowH: List<Float>, val rows: List<List<TableCell>>)
 
-    /** kind: 0 = shape/text, 1 = picture, 2 = table. */
+    /** kind: 0 = shape/text, 1 = picture, 2 = table, 3 = connector. */
     private class Shape(val kind: Int) {
         var box: Box? = null
         var rot = 0f
+        var flipH = false
+        var flipV = false
+        var headEnd: String? = null
+        var tailEnd: String? = null
         var fill: Int? = null
         var fillNone = false
         var line: Int? = null
@@ -123,9 +140,18 @@ internal object PptxToPdf {
 
     private class PartData(val path: String, val rels: Map<String, String>) {
         var bg: Int? = null
+        var bgImageRid: String? = null
         var showMasterSp = true
         val shapes = ArrayList<Shape>()
     }
+
+    internal class ParsedSlideSummary(
+        val hasPictureBackground: Boolean,
+        val connectorCount: Int,
+        val connectorsWithArrows: Int,
+        val mergedRowSpanCount: Int,
+        val ctrTitleFound: Boolean
+    )
 
     // ---------------------------------------------------------------- entry point
 
@@ -228,6 +254,24 @@ internal object PptxToPdf {
             val canvas = page.canvas
             val bg = slide.bg ?: layout?.bg ?: master?.bg ?: Color.WHITE
             canvas.drawColor(bg)
+            val bgSource: PartData? = when {
+                slide.bgImageRid != null -> slide
+                layout?.bgImageRid != null -> layout
+                master?.bgImageRid != null -> master
+                else -> null
+            }
+            val bgRid = bgSource?.bgImageRid
+            if (bgSource != null && bgRid != null) {
+                val target = bgSource.rels[bgRid]
+                if (target != null) {
+                    val bytes = env.pkg.bytes(Ooxml.resolve(bgSource.path, target))
+                    val bmp = if (bytes != null) Ooxml.decodeBitmap(bytes, 1600) else null
+                    if (bmp != null) {
+                        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+                        canvas.drawBitmap(bmp, null, RectF(0f, 0f, w, h), paint)
+                    }
+                }
+            }
             val showMaster = slide.showMasterSp && (layout?.showMasterSp ?: true)
             if (showMaster && master != null) {
                 for (s in master.shapes) {
@@ -249,6 +293,40 @@ internal object PptxToPdf {
             }
         } finally {
             pdf.finishPage(page)
+        }
+    }
+
+    internal fun parseFirstSlideForTest(input: File): ParsedSlideSummary {
+        OoxmlPackage(input).use { pkg ->
+            val theme = parseTheme(pkg)
+            val env = Env(pkg, theme, emptyMap())
+            val rels = Ooxml.relationships(pkg, "ppt/slides/_rels/slide1.xml.rels")
+            val slide = parsePart(env, "ppt/slides/slide1.xml", rels)
+            var connectors = 0
+            var withArrows = 0
+            var rowSpans = 0
+            var ctrTitle = false
+            for (s in slide.shapes) {
+                if (s.kind == 3) {
+                    connectors++
+                    if (s.headEnd != null || s.tailEnd != null) withArrows++
+                }
+                if (s.kind == 2 && s.table != null) {
+                    for (r in s.table!!.rows) {
+                        for (c in r) {
+                            if (c.rowSpan > 1 || c.vMerged) rowSpans++
+                        }
+                    }
+                }
+                if (s.hasPh && s.phType == "ctrTitle") ctrTitle = true
+            }
+            return ParsedSlideSummary(
+                hasPictureBackground = slide.bgImageRid != null,
+                connectorCount = connectors,
+                connectorsWithArrows = withArrows,
+                mergedRowSpanCount = rowSpans,
+                ctrTitleFound = ctrTitle
+            )
         }
     }
 
@@ -330,7 +408,7 @@ internal object PptxToPdf {
                         "p:sld", "p:sldLayout" -> {
                             if (Ooxml.attr(p, "showMasterSp") == "0") data.showMasterSp = false
                         }
-                        "p:bg" -> data.bg = parseBackground(p, env)
+                        "p:bg" -> parseBackgroundInto(p, env, data)
                         "p:spTree" -> parseTree(p, env, IDENTITY, data.shapes)
                     }
                 }
@@ -340,20 +418,24 @@ internal object PptxToPdf {
         return data
     }
 
-    private fun parseBackground(p: XmlPullParser, env: Env): Int? {
+    private fun parseBackgroundInto(p: XmlPullParser, env: Env, data: PartData) {
         val depth = p.depth
-        var color: Int? = null
         while (true) {
             val ev = p.next()
             if (ev == XmlPullParser.END_DOCUMENT) break
             if (ev == XmlPullParser.END_TAG && p.depth == depth) break
             if (ev != XmlPullParser.START_TAG) continue
-            if (p.name == "a:solidFill" || p.name == "p:bgRef") {
-                val c = parseColorContainer(p, env)
-                if (color == null) color = c
+            when (p.name) {
+                "a:solidFill", "p:bgRef" -> {
+                    val c = parseColorContainer(p, env)
+                    if (data.bg == null) data.bg = c
+                }
+                "a:blip" -> {
+                    val rid = Ooxml.attr(p, "r:embed")
+                    if (rid != null && data.bgImageRid == null) data.bgImageRid = rid
+                }
             }
         }
-        return color
     }
 
     // ---------------------------------------------------------------- colours
@@ -444,6 +526,8 @@ internal object PptxToPdf {
     private fun parseXfrm(p: XmlPullParser): Xfrm {
         val x = Xfrm()
         x.rot = (Ooxml.floatAttr(p, "rot") ?: 0f) / 60000f
+        x.flipH = Ooxml.attr(p, "flipH") == "1" || Ooxml.attr(p, "flipH") == "true"
+        x.flipV = Ooxml.attr(p, "flipV") == "1" || Ooxml.attr(p, "flipV") == "true"
         val depth = p.depth
         while (true) {
             val ev = p.next()
@@ -487,7 +571,7 @@ internal object PptxToPdf {
                     if (frame != null) out.add(frame)
                 }
                 "p:grpSp" -> parseGroup(p, env, t, out)
-                "p:cxnSp" -> Ooxml.skip(p)
+                "p:cxnSp" -> out.add(parseConnector(p, env, t))
                 "mc:Fallback" -> Ooxml.skip(p)
             }
         }
@@ -510,10 +594,26 @@ internal object PptxToPdf {
                     if (frame != null) out.add(frame)
                 }
                 "p:grpSp" -> parseGroup(p, env, t, out)
-                "p:cxnSp" -> Ooxml.skip(p)
+                "p:cxnSp" -> out.add(parseConnector(p, env, t))
                 "mc:Fallback" -> Ooxml.skip(p)
             }
         }
+    }
+
+    private fun parseConnector(p: XmlPullParser, env: Env, t: T): Shape {
+        val s = Shape(3)
+        val depth = p.depth
+        while (true) {
+            val ev = p.next()
+            if (ev == XmlPullParser.END_DOCUMENT) break
+            if (ev == XmlPullParser.END_TAG && p.depth == depth) break
+            if (ev != XmlPullParser.START_TAG) continue
+            when (p.name) {
+                "p:spPr" -> parseSpPr(p, env, t, s)
+                "p:style" -> parseStyleRefs(p, env, s)
+            }
+        }
+        return s
     }
 
     private fun parseGroupProps(p: XmlPullParser, parent: T): T {
@@ -543,6 +643,8 @@ internal object PptxToPdf {
     private fun applyXfrm(s: Shape, xf: Xfrm, t: T) {
         s.box = Box(t.mapX(xf.offX), t.mapY(xf.offY), xf.extW * t.sx, xf.extH * t.sy)
         s.rot = xf.rot
+        s.flipH = xf.flipH
+        s.flipV = xf.flipV
     }
 
     private fun parseShape(p: XmlPullParser, env: Env, t: T): Shape {
@@ -635,10 +737,17 @@ internal object PptxToPdf {
             if (ev == XmlPullParser.END_DOCUMENT) break
             if (ev == XmlPullParser.END_TAG && p.depth == depth) break
             if (ev != XmlPullParser.START_TAG) continue
-            if (p.name == "a:noFill") {
-                s.lineNone = true
-            } else if (p.name == "a:solidFill") {
-                s.line = parseColorContainer(p, env)
+            when (p.name) {
+                "a:noFill" -> s.lineNone = true
+                "a:solidFill" -> s.line = parseColorContainer(p, env)
+                "a:headEnd" -> {
+                    val t = Ooxml.attr(p, "type")
+                    if (t != null && t != "none") s.headEnd = t
+                }
+                "a:tailEnd" -> {
+                    val t = Ooxml.attr(p, "type")
+                    if (t != null && t != "none") s.tailEnd = t
+                }
             }
         }
     }
@@ -810,7 +919,9 @@ internal object PptxToPdf {
 
     private fun parseTableCell(p: XmlPullParser, env: Env): TableCell {
         val span = Ooxml.intAttr(p, "gridSpan") ?: 1
-        val merged = Ooxml.attr(p, "hMerge") == "1"
+        val rowSpan = Ooxml.intAttr(p, "rowSpan") ?: 1
+        val merged = Ooxml.attr(p, "hMerge") == "1" || Ooxml.attr(p, "hMerge") == "true"
+        val vMerged = Ooxml.attr(p, "vMerge") == "1" || Ooxml.attr(p, "vMerge") == "true"
         val depth = p.depth
         val paras = ArrayList<PPara>()
         var fill: Int? = null
@@ -831,7 +942,7 @@ internal object PptxToPdf {
                 }
             }
         }
-        return TableCell(paras, fill, span.coerceAtLeast(1), merged)
+        return TableCell(paras, fill, span.coerceAtLeast(1), merged, rowSpan.coerceAtLeast(1), vMerged)
     }
 
     // ---------------------------------------------------------------- placeholders
@@ -907,11 +1018,60 @@ internal object PptxToPdf {
             when (s.kind) {
                 1 -> drawPicture(canvas, s, box, env, part)
                 2 -> drawTable(canvas, s, box, env)
+                3 -> drawConnector(canvas, s, box, env)
                 else -> drawTextShape(canvas, s, box, env)
             }
         } finally {
             canvas.restore()
         }
+    }
+
+    private fun drawConnector(canvas: Canvas, s: Shape, box: Box, env: Env) {
+        if (s.lineNone) return
+        val color = s.line ?: s.styleLine ?: env.schemeColor("tx1") ?: Color.BLACK
+        val x1 = if (s.flipH) box.x + box.w else box.x
+        val y1 = if (s.flipV) box.y + box.h else box.y
+        val x2 = if (s.flipH) box.x else box.x + box.w
+        val y2 = if (s.flipV) box.y else box.y + box.h
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG)
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeWidth = s.lineW
+        stroke.color = color
+        canvas.drawLine(x1, y1, x2, y2, stroke)
+
+        val headSize = max(5f, s.lineW * 4f)
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        fill.style = Paint.Style.FILL
+        fill.color = color
+        if (s.tailEnd != null) {
+            drawArrowHead(canvas, x1, y1, x2, y2, headSize, fill)
+        }
+        if (s.headEnd != null) {
+            drawArrowHead(canvas, x2, y2, x1, y1, headSize, fill)
+        }
+    }
+
+    private fun drawArrowHead(
+        canvas: Canvas,
+        fromX: Float,
+        fromY: Float,
+        tipX: Float,
+        tipY: Float,
+        size: Float,
+        paint: Paint
+    ) {
+        val angle = atan2((tipY - fromY).toDouble(), (tipX - fromX).toDouble())
+        val wing = Math.toRadians(25.0)
+        val ax = tipX - size * cos(angle - wing).toFloat()
+        val ay = tipY - size * sin(angle - wing).toFloat()
+        val bx = tipX - size * cos(angle + wing).toFloat()
+        val by = tipY - size * sin(angle + wing).toFloat()
+        val path = Path()
+        path.moveTo(tipX, tipY)
+        path.lineTo(ax, ay)
+        path.lineTo(bx, by)
+        path.close()
+        canvas.drawPath(path, paint)
     }
 
     private fun drawPicture(canvas: Canvas, s: Shape, box: Box, env: Env, part: PartData) {
@@ -940,7 +1100,7 @@ internal object PptxToPdf {
                 else -> canvas.drawRect(rect, paint)
             }
         }
-        if (lineColor != null && (s.line != null || fillColor != null)) {
+        if (lineColor != null && (s.line != null || s.styleLine != null || fillColor != null)) {
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = s.lineW
@@ -1071,8 +1231,12 @@ internal object PptxToPdf {
                 val paint = TextPaint(Paint.ANTI_ALIAS_FLAG)
                 paint.textSize = size
                 paint.color = defaultColor
+                val effectiveAlign = para.align ?: when {
+                    s.hasPh && s.phType == "ctrTitle" -> "ctr"
+                    else -> null
+                }
                 val layout = StaticLayout.Builder.obtain(sb, 0, sb.length, paint, width)
-                    .setAlignment(alignOf(para.align))
+                    .setAlignment(alignOf(effectiveAlign))
                     .setLineSpacing(0f, 1.0f)
                     .setIncludePad(false)
                     .build()
@@ -1097,15 +1261,21 @@ internal object PptxToPdf {
         border.color = Color.rgb(140, 140, 140)
         val fillPaint = Paint()
         fillPaint.style = Paint.Style.FILL
-        var y = box.y
-        for ((r, row) in table.rows.withIndex()) {
+        val rowCount = table.rows.size
+        val rowHeights = FloatArray(rowCount)
+        val rowLayouts = ArrayList<List<StaticLayout?>>(rowCount)
+        val rowXs = ArrayList<List<Float>>(rowCount)
+        val rowWs = ArrayList<List<Float>>(rowCount)
+
+        for (r in 0 until rowCount) {
+            val row = table.rows[r]
             val declared = if (r < table.rowH.size) table.rowH[r] else 20f
-            val layouts = ArrayList<StaticLayout?>()
             var rowH = declared
             var x = box.x
             var col = 0
-            val xs = ArrayList<Float>()
-            val ws = ArrayList<Float>()
+            val layouts = ArrayList<StaticLayout?>(row.size)
+            val xs = ArrayList<Float>(row.size)
+            val ws = ArrayList<Float>(row.size)
             for (cell in row) {
                 var cw = 0f
                 for (k in col until min(col + cell.span, table.colW.size)) cw += table.colW[k] * scaleX
@@ -1128,7 +1298,7 @@ internal object PptxToPdf {
                         if (run.bold == true) sb.setSpan(StyleSpan(Typeface.BOLD), start, end, flags)
                     }
                 }
-                if (sb.isEmpty() || cell.merged) {
+                if (sb.isEmpty() || cell.merged || cell.vMerged) {
                     layouts.add(null)
                 } else {
                     val paint = TextPaint(Paint.ANTI_ALIAS_FLAG)
@@ -1138,12 +1308,45 @@ internal object PptxToPdf {
                         .setIncludePad(false)
                         .build()
                     layouts.add(layout)
-                    if (layout.height + 8f > rowH) rowH = layout.height + 8f
+                    if (cell.rowSpan == 1 && layout.height + 8f > rowH) rowH = layout.height + 8f
                 }
             }
+            rowHeights[r] = rowH
+            rowLayouts.add(layouts)
+            rowXs.add(xs)
+            rowWs.add(ws)
+        }
+
+        // Expand the final row of any vertically merged cell if needed to fit its content.
+        for (r in 0 until rowCount) {
+            val row = table.rows[r]
             for (i in row.indices) {
                 val cell = row[i]
-                val rect = RectF(xs[i], y, xs[i] + ws[i], y + rowH)
+                if (cell.merged || cell.vMerged || cell.rowSpan <= 1) continue
+                val layout = rowLayouts[r][i] ?: continue
+                val endR = min(r + cell.rowSpan, rowCount)
+                var spanH = 0f
+                for (k in r until endR) spanH += rowHeights[k]
+                val needed = layout.height + 8f
+                if (needed > spanH && endR > r) {
+                    rowHeights[endR - 1] += needed - spanH
+                }
+            }
+        }
+
+        var y = box.y
+        for (r in 0 until rowCount) {
+            val row = table.rows[r]
+            val xs = rowXs[r]
+            val ws = rowWs[r]
+            val layouts = rowLayouts[r]
+            for (i in row.indices) {
+                val cell = row[i]
+                if (cell.merged || cell.vMerged) continue
+                val endR = min(r + cell.rowSpan, rowCount)
+                var cellH = 0f
+                for (k in r until endR) cellH += rowHeights[k]
+                val rect = RectF(xs[i], y, xs[i] + ws[i], y + cellH)
                 val fill = cell.fill
                 if (fill != null) {
                     fillPaint.color = fill
@@ -1158,7 +1361,7 @@ internal object PptxToPdf {
                     canvas.restore()
                 }
             }
-            y += rowH
+            y += rowHeights[r]
         }
     }
 }

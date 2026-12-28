@@ -23,6 +23,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "PDF Toolkit Pro"
+rootProject.name = "Nexus"
 
 include(":app")

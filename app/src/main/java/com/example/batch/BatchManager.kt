@@ -83,35 +83,75 @@ object BatchManager {
     private val mutable = MutableStateFlow(BatchState())
     val state: StateFlow<BatchState> = mutable.asStateFlow()
     private var worker: Job? = null
+    @Volatile
+    private var activeRunId: Long = 0L
+
+    /** Optional hook for JVM unit tests to override per-job execution. */
+    @Volatile
+    internal var testProcessor: (suspend (Context, BatchOperation, BatchOptions, BatchJob, (Float) -> Unit) -> List<OutputFile>)? = null
 
     fun start(context: Context, operation: BatchOperation, options: BatchOptions, files: List<Pair<Uri, String>>) {
         if (mutable.value.running || files.isEmpty()) return
-        val jobs = ArrayList<BatchJob>()
+        val runId = ++activeRunId
+        val jobs = ArrayList<BatchJob>(files.size)
         for ((i, f) in files.withIndex()) jobs.add(BatchJob(i, f.first, f.second))
         mutable.value = BatchState(operation, jobs, running = true, finished = false)
         val app = context.applicationContext
-        BatchService.start(app)
+        val previous = worker
+        previous?.cancel()
+        if (testProcessor == null) {
+            BatchService.start(app)
+        }
         worker = scope.launch {
             for (job in jobs) {
-                updateJob(job.id) { it.copy(status = JobStatus.RUNNING, progress = 0.03f) }
+                if (activeRunId != runId) return@launch
+                updateJob(runId, job.id) { it.copy(status = JobStatus.RUNNING, progress = 0.03f) }
                 try {
-                    val outputs = process(app, operation, options, job) { p ->
-                        updateJob(job.id) { it.copy(progress = p.coerceIn(0f, 0.99f)) }
+                    val processor = testProcessor
+                    val outputs = if (processor != null) {
+                        processor(app, operation, options, job) { p ->
+                            if (activeRunId == runId) {
+                                updateJob(runId, job.id) { it.copy(progress = p.coerceIn(0f, 0.99f)) }
+                            }
+                        }
+                    } else {
+                        process(app, operation, options, job) { p ->
+                            if (activeRunId == runId) {
+                                updateJob(runId, job.id) { it.copy(progress = p.coerceIn(0f, 0.99f)) }
+                            }
+                        }
                     }
-                    updateJob(job.id) { it.copy(status = JobStatus.DONE, progress = 1f, outputs = outputs) }
+                    if (activeRunId != runId) return@launch
+                    updateJob(runId, job.id) { it.copy(status = JobStatus.DONE, progress = 1f, outputs = outputs) }
                 } catch (e: CancellationException) {
-                    updateJob(job.id) { it.copy(status = JobStatus.CANCELLED) }
+                    if (activeRunId == runId) {
+                        updateJob(runId, job.id) { it.copy(status = JobStatus.CANCELLED) }
+                    }
                     throw e
                 } catch (e: Exception) {
-                    updateJob(job.id) { it.copy(status = JobStatus.FAILED, error = e.localizedMessage ?: "Something went wrong") }
+                    if (activeRunId != runId) return@launch
+                    updateJob(runId, job.id) {
+                        it.copy(
+                            status = JobStatus.FAILED,
+                            progress = 1f,
+                            error = e.localizedMessage ?: "Something went wrong"
+                        )
+                    }
                 }
             }
-            mutable.update { it.copy(running = false, finished = true) }
+            if (activeRunId == runId) {
+                mutable.update { st ->
+                    if (activeRunId == runId) st.copy(running = false, finished = true) else st
+                }
+            }
         }
     }
 
     fun cancel() {
-        worker?.cancel()
+        activeRunId += 1
+        val current = worker
+        worker = null
+        current?.cancel()
         mutable.update { st ->
             st.copy(
                 running = false,
@@ -131,8 +171,12 @@ object BatchManager {
         if (!mutable.value.running) mutable.value = BatchState()
     }
 
-    private fun updateJob(id: Int, change: (BatchJob) -> BatchJob) {
-        mutable.update { st -> st.copy(jobs = st.jobs.map { if (it.id == id) change(it) else it }) }
+    private fun updateJob(runId: Long, id: Int, change: (BatchJob) -> BatchJob) {
+        if (activeRunId != runId) return
+        mutable.update { st ->
+            if (activeRunId != runId) return@update st
+            st.copy(jobs = st.jobs.map { if (it.id == id) change(it) else it })
+        }
     }
 
     private suspend fun process(

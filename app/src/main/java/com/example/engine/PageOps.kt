@@ -182,9 +182,10 @@ object PageOps {
         }
     }
 
-    private fun <T> withDoc(input: File, out: File, block: (PDDocument) -> T): T {
+    private fun <T> withDoc(input: File, out: File, action: String = "modify this PDF", block: (PDDocument) -> T): T {
         val doc = open(input)
         try {
+            PdfEngine.checkModifyPermission(doc, action)
             val result = block(doc)
             doc.save(out)
             return result
@@ -208,7 +209,11 @@ object PageOps {
         val docs = ArrayList<PDDocument>()
         val result = PDDocument()
         try {
-            for (f in sources) docs.add(open(f))
+            for (f in sources) {
+                val srcDoc = open(f)
+                docs.add(srcDoc)
+                PdfEngine.checkAssemblePermission(srcDoc, "reorder, merge, or extract pages from this PDF")
+            }
             for ((i, ref) in order.withIndex()) {
                 if (i % 4 == 0) onProgress(0.05f + 0.85f * i / order.size, "Adding page ${i + 1} of ${order.size}")
                 val src = docs[ref.source]
@@ -451,6 +456,9 @@ object PageOps {
                 PDPageContentStream(doc, page, PDPageContentStream.AppendMode.PREPEND, true).use { cs ->
                     cs.saveGraphicsState()
                     cs.transform(m)
+                    // Clip to the original CropBox so content removed by an earlier crop stays hidden after resize.
+                    cs.addRect(cb.lowerLeftX, cb.lowerLeftY, cb.width, cb.height)
+                    cs.clip()
                 }
                 PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true).use { cs ->
                     cs.restoreGraphicsState()
@@ -470,8 +478,13 @@ object PageOps {
                 } catch (e: Exception) {
                     // annotations are best effort
                 }
-                page.mediaBox = PDRectangle(0f, 0f, boxW, boxH)
-                page.cropBox = PDRectangle(0f, 0f, boxW, boxH)
+                val newBox = PDRectangle(0f, 0f, boxW, boxH)
+                page.mediaBox = newBox
+                page.cropBox = newBox
+                // Clear stale secondary boxes so subsequent tools respect the new resized dimensions.
+                page.cosObject.removeItem(COSName.TRIM_BOX)
+                page.cosObject.removeItem(COSName.BLEED_BOX)
+                page.cosObject.removeItem(COSName.ART_BOX)
             }
         }
         out

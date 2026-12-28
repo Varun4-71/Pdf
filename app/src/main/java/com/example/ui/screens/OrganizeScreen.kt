@@ -39,8 +39,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +83,9 @@ import com.example.ui.theme.SurfaceWhite
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 @Composable
@@ -94,32 +99,88 @@ fun OrganizeScreen(
     val pageBitmaps = remember { mutableStateMapOf<Int, Bitmap>() }
     var isLoadingThumbnails by remember { mutableStateOf(false) }
     var processState by remember { mutableStateOf<ProcessState>(ProcessState.Idle) }
+    var loadJob by remember { mutableStateOf<Job?>(null) }
+    var docGeneration by remember { mutableIntStateOf(0) }
+
+    fun clearLoadedDocument() {
+        docGeneration += 1
+        loadJob?.cancel()
+        loadJob = null
+        isLoadingThumbnails = false
+        selectedFile = null
+        pageItems.clear()
+        pageBitmaps.clear()
+        processState = ProcessState.Idle
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            loadJob?.cancel()
+            loadJob = null
+        }
+    }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            coroutineScope.launch {
-                val name = PdfEngine.getFileName(context, uri)
-                val size = PdfEngine.getFileSize(context, uri)
-                val pages = PdfEngine.getPageCount(context, uri)
-                selectedFile = SelectedFile(uri, name, size, pages)
-                pageItems.clear()
-                pageBitmaps.clear()
-                for (i in 0 until pages) {
-                    pageItems.add(PageItem(pageIndex = i, originalPageNumber = i + 1))
-                }
-                processState = ProcessState.Idle
+            docGeneration += 1
+            val myGen = docGeneration
+            loadJob?.cancel()
+            isLoadingThumbnails = false
+            pageItems.clear()
+            pageBitmaps.clear()
+            selectedFile = null
+            processState = ProcessState.Idle
 
-                // Load thumbnails in background
-                isLoadingThumbnails = true
-                for (i in 0 until pages) {
-                    val bmp = PdfEngine.renderPageThumbnail(context, uri, i, targetWidth = 250)
-                    if (bmp != null) {
-                        pageBitmaps[i] = bmp
+            loadJob = coroutineScope.launch {
+                try {
+                    val name = PdfEngine.getFileName(context, uri)
+                    val size = PdfEngine.getFileSize(context, uri)
+                    val pages = PdfEngine.getPageCount(context, uri)
+                    ensureActive()
+                    if (docGeneration != myGen) return@launch
+
+                    if (pages <= 0) {
+                        isLoadingThumbnails = false
+                        processState = ProcessState.Error(
+                            "This PDF has no readable pages. It may be password-protected, damaged, or unsupported."
+                        )
+                        return@launch
+                    }
+
+                    selectedFile = SelectedFile(uri, name, size, pages)
+                    for (i in 0 until pages) {
+                        pageItems.add(PageItem(pageIndex = i, originalPageNumber = i + 1))
+                    }
+
+                    isLoadingThumbnails = true
+                    for (i in 0 until pages) {
+                        ensureActive()
+                        if (docGeneration != myGen) return@launch
+                        val bmp = PdfEngine.renderPageThumbnail(context, uri, i, targetWidth = 250)
+                        ensureActive()
+                        if (docGeneration != myGen) {
+                            bmp?.recycle()
+                            return@launch
+                        }
+                        if (bmp != null) {
+                            pageBitmaps[i] = bmp
+                        }
+                    }
+                    if (docGeneration == myGen) {
+                        isLoadingThumbnails = false
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    if (docGeneration == myGen) {
+                        isLoadingThumbnails = false
+                        processState = ProcessState.Error(
+                            e.localizedMessage ?: "Failed to load this PDF."
+                        )
                     }
                 }
-                isLoadingThumbnails = false
             }
         }
     }
@@ -147,12 +208,7 @@ fun OrganizeScreen(
                     FilePickerCard(
                         selectedFile = selectedFile,
                         onPickFile = { filePickerLauncher.launch(arrayOf("application/pdf")) },
-                        onRemoveFile = {
-                            selectedFile = null
-                            pageItems.clear()
-                            pageBitmaps.clear()
-                            processState = ProcessState.Idle
-                        },
+                        onRemoveFile = { clearLoadedDocument() },
                         title = "Select PDF to Organize Pages"
                     )
                 }
@@ -222,10 +278,8 @@ fun OrganizeScreen(
                                             }
                                         },
                                         onRotate = {
-                                            val currentRot = item.rotationDegrees
-                                            item.rotationDegrees = (currentRot + 90) % 360
-                                            // trigger recompose
-                                            pageItems[index] = item.copy(rotationDegrees = (currentRot + 90) % 360)
+                                            val newRot = (item.rotationDegrees + 90) % 360
+                                            pageItems[index] = item.copy(rotationDegrees = newRot)
                                         },
                                         onToggleDelete = {
                                             val currentSel = item.isSelected

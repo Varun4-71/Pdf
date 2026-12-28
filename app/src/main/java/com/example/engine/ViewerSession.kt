@@ -130,7 +130,9 @@ class ViewerSession private constructor(
     val displayName: String,
     val file: File,
     private val pfd: ParcelFileDescriptor,
-    private val renderer: PdfRenderer
+    private val renderer: PdfRenderer,
+    val isDecrypted: Boolean = false,
+    private val ownedTempFiles: List<File> = emptyList()
 ) {
     val pageCount: Int = renderer.pageCount
 
@@ -291,6 +293,9 @@ class ViewerSession private constructor(
                 }
             } catch (e: Exception) {
                 // ignore
+            }
+            for (temp in ownedTempFiles) {
+                secureDelete(temp, wipe = isDecrypted)
             }
         }
     }
@@ -592,20 +597,62 @@ class ViewerSession private constructor(
     companion object {
         private const val MAX_RENDER_WIDTH = 3200
 
+        internal fun secureDelete(file: File, wipe: Boolean) {
+            try {
+                if (!file.exists()) return
+                if (wipe && file.isFile) {
+                    val size = file.length()
+                    val maxWipe = min(size, 4L * 1024L * 1024L)
+                    if (maxWipe > 0L) {
+                        java.io.RandomAccessFile(file, "rw").use { raf ->
+                            val zeros = ByteArray(16 * 1024)
+                            var remaining = maxWipe
+                            raf.seek(0L)
+                            while (remaining > 0L) {
+                                val chunk = min(remaining, zeros.size.toLong()).toInt()
+                                raf.write(zeros, 0, chunk)
+                                remaining -= chunk
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // best effort overwrite
+            } finally {
+                try {
+                    file.delete()
+                } catch (_: Exception) {
+                    // ignore
+                }
+            }
+        }
+
         suspend fun open(context: Context, uri: Uri, password: String? = null): OpenResult {
             return withContext(Dispatchers.IO) {
+                var local: File? = null
+                var decrypted: File? = null
                 try {
                     PdfEngine.initialize(context)
                     val appContext = context.applicationContext
                     val name = PdfEngine.getFileName(context, uri)
-                    val local = FileUtils.copyToCache(appContext, uri, "pdf", "view")
+                    local = FileUtils.copyToCache(appContext, uri, "pdf", "view")
                     try {
-                        OpenResult.Ok(create(appContext, uri, name, local))
+                        OpenResult.Ok(
+                            create(
+                                context = appContext,
+                                uri = uri,
+                                name = name,
+                                file = local,
+                                isDecrypted = false,
+                                ownedTempFiles = listOf(local)
+                            )
+                        )
                     } catch (e: SecurityException) {
                         if (password == null) {
+                            secureDelete(local, wipe = false)
                             OpenResult.NeedsPassword
                         } else {
-                            val decrypted = FileUtils.newFile(appContext, "view_dec", "pdf")
+                            decrypted = FileUtils.newFile(appContext, "view_dec", "pdf")
                             var wrong = false
                             try {
                                 PDDocument.load(local, password).use { d ->
@@ -616,20 +663,41 @@ class ViewerSession private constructor(
                                 wrong = true
                             }
                             if (wrong) {
-                                decrypted.delete()
+                                secureDelete(decrypted, wipe = true)
+                                secureDelete(local, wipe = false)
                                 OpenResult.WrongPassword
                             } else {
-                                OpenResult.Ok(create(appContext, uri, name, decrypted))
+                                // Original encrypted temp copy is no longer needed once unlocked.
+                                secureDelete(local, wipe = false)
+                                OpenResult.Ok(
+                                    create(
+                                        context = appContext,
+                                        uri = uri,
+                                        name = name,
+                                        file = decrypted,
+                                        isDecrypted = true,
+                                        ownedTempFiles = listOf(decrypted)
+                                    )
+                                )
                             }
                         }
                     }
                 } catch (e: Exception) {
+                    decrypted?.let { secureDelete(it, wipe = true) }
+                    local?.let { secureDelete(it, wipe = false) }
                     OpenResult.Failed(e.localizedMessage ?: "This file could not be opened.")
                 }
             }
         }
 
-        private fun create(context: Context, uri: Uri, name: String, file: File): ViewerSession {
+        private fun create(
+            context: Context,
+            uri: Uri,
+            name: String,
+            file: File,
+            isDecrypted: Boolean,
+            ownedTempFiles: List<File>
+        ): ViewerSession {
             val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
             val renderer: PdfRenderer = try {
                 PdfRenderer(pfd)
@@ -641,7 +709,7 @@ class ViewerSession private constructor(
                 }
                 throw e
             }
-            return ViewerSession(context, uri, name, file, pfd, renderer)
+            return ViewerSession(context, uri, name, file, pfd, renderer, isDecrypted, ownedTempFiles)
         }
     }
 }
