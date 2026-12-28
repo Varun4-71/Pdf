@@ -7,36 +7,64 @@ object PageRanges {
      * Keeps the order the user typed and drops duplicates.
      * Throws IllegalArgumentException with a readable message when the text is not understood.
      */
-    fun parse(text: String, total: Int): List<Int> {
-        if (total <= 0) return emptyList()
-        if (text.isBlank()) return (0 until total).toList()
+    fun parse(text: String, total: Int, allowBlank: Boolean = true): List<Int> {
+        if (total <= 0) {
+            throw IllegalArgumentException("This PDF has no pages.")
+        }
+        if (text.isBlank()) {
+            if (allowBlank) return (0 until total).toList()
+            throw IllegalArgumentException("Enter at least one page or range (e.g. 1-3, 5).")
+        }
         val result = LinkedHashSet<Int>()
-        for (raw in text.split(',', ';')) {
-            val part = raw.replace(" ", "").lowercase()
-            if (part.isEmpty()) continue
+        val rawParts = text.split(',', ';')
+        for ((idx, raw) in rawParts.withIndex()) {
+            val trimmed = raw.trim()
+            val part = trimmed.replace(" ", "").lowercase()
+            if (part.isEmpty()) {
+                // Reject empty segments like "1,,3" or ",2"; allow a single trailing separator only if other pages exist
+                val isOnlyTrailing = idx == rawParts.lastIndex && result.isNotEmpty()
+                if (isOnlyTrailing) continue
+                throw IllegalArgumentException("Page range contains an empty entry. Use commas between valid pages (e.g. 1-3, 5).")
+            }
             if (part.contains('-')) {
+                val dashCount = part.count { it == '-' }
+                if (dashCount != 1) {
+                    throw IllegalArgumentException("\"$trimmed\" is not a valid page range.")
+                }
                 val startText = part.substringBefore('-')
                 val endText = part.substringAfter('-')
+                // Reject negative page numbers like "-2" or lone "-"
+                if (startText.isEmpty()) {
+                    throw IllegalArgumentException("\"$trimmed\" is not a valid page range. Ranges must start with a page number (e.g. 1-3 or 4-).")
+                }
                 val start = toPage(startText, total, 1)
+                    ?: throw IllegalArgumentException("\"$trimmed\" is not a valid page range.")
                 val end = toPage(endText, total, total)
-                if (start == null || end == null) {
-                    throw IllegalArgumentException("\"$raw\" is not a valid page range.")
+                    ?: throw IllegalArgumentException("\"$trimmed\" is not a valid page range.")
+                if (start < 1) {
+                    throw IllegalArgumentException("Page $start is not valid. Pages start at 1 (1-$total).")
                 }
-                if (start > total && end > total) {
-                    throw IllegalArgumentException("Pages $start-$end are outside this document (1-$total).")
+                if (end < 1) {
+                    throw IllegalArgumentException("Page $end is not valid. Pages start at 1 (1-$total).")
                 }
-                val from = start.coerceIn(1, total)
-                val to = end.coerceIn(1, total)
-                if (from <= to) {
-                    for (p in from..to) result.add(p - 1)
-                } else {
-                    for (p in from downTo to) result.add(p - 1)
+                if (start > total) {
+                    throw IllegalArgumentException("Page $start is outside this document (1-$total).")
                 }
+                if (end > total) {
+                    throw IllegalArgumentException("Page $end is outside this document (1-$total).")
+                }
+                if (start > end) {
+                    throw IllegalArgumentException("Page range $start-$end is reversed. Use $end-$start instead.")
+                }
+                for (p in start..end) result.add(p - 1)
             } else {
                 val page = toPage(part, total, 1)
-                    ?: throw IllegalArgumentException("\"$raw\" is not a valid page number.")
-                if (page < 1 || page > total) {
-                    throw IllegalArgumentException("Page $page is not in this document (1-$total).")
+                    ?: throw IllegalArgumentException("\"$trimmed\" is not a valid page number.")
+                if (page < 1) {
+                    throw IllegalArgumentException("Page $page is not valid. Pages start at 1 (1-$total).")
+                }
+                if (page > total) {
+                    throw IllegalArgumentException("Page $page is outside this document (1-$total).")
                 }
                 result.add(page - 1)
             }
@@ -48,9 +76,9 @@ object PageRanges {
     }
 
     /** Same as [parse] but returns an empty list instead of throwing. */
-    fun parseOrEmpty(text: String, total: Int): List<Int> {
+    fun parseOrEmpty(text: String, total: Int, allowBlank: Boolean = true): List<Int> {
         return try {
-            parse(text, total)
+            parse(text, total, allowBlank)
         } catch (e: IllegalArgumentException) {
             emptyList()
         }
@@ -58,10 +86,16 @@ object PageRanges {
 
     /** Splits a typed list such as "1-3, 4-6, 7-" into separate groups (one output file each). */
     fun parseGroups(text: String, total: Int): List<List<Int>> {
+        if (text.isBlank()) throw IllegalArgumentException("Enter at least one range.")
         val groups = ArrayList<List<Int>>()
-        for (raw in text.split(',', ';')) {
-            if (raw.isBlank()) continue
-            groups.add(parse(raw, total))
+        val rawParts = text.split(',', ';')
+        for ((idx, raw) in rawParts.withIndex()) {
+            if (raw.isBlank()) {
+                val isOnlyTrailing = idx == rawParts.lastIndex && groups.isNotEmpty()
+                if (isOnlyTrailing) continue
+                throw IllegalArgumentException("Page range contains an empty entry. Use commas between valid ranges.")
+            }
+            groups.add(parse(raw, total, allowBlank = false))
         }
         if (groups.isEmpty()) throw IllegalArgumentException("Enter at least one range.")
         return groups

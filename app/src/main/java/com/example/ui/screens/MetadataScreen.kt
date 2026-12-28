@@ -73,12 +73,21 @@ fun MetadataScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             coroutineScope.launch {
-                val name = PdfEngine.getFileName(context, uri)
-                val size = PdfEngine.getFileSize(context, uri)
-                val pages = PdfEngine.getPageCount(context, uri)
-                selectedFile = SelectedFile(uri, name, size, pages)
-                metadata = PdfEngine.readMetadata(context, uri)
-                processState = ProcessState.Idle
+                processState = ProcessState.Processing(0.2f, "Reading PDF metadata...")
+                try {
+                    val name = PdfEngine.getFileName(context, uri)
+                    val size = PdfEngine.getFileSize(context, uri)
+                    val loadedMeta = PdfEngine.readMetadata(context, uri)
+                    selectedFile = SelectedFile(uri, name, size, loadedMeta.pageCount)
+                    metadata = loadedMeta
+                    processState = ProcessState.Idle
+                } catch (e: Exception) {
+                    selectedFile = null
+                    metadata = PdfMetadata()
+                    processState = ProcessState.Error(
+                        e.localizedMessage ?: "Unable to read metadata from this file."
+                    )
+                }
             }
         }
     }

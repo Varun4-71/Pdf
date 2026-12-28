@@ -320,7 +320,7 @@ fun ImagesToPdfScreen(
                             coroutineScope.launch {
                                 processState = ProcessState.Processing(0.1f, "Compiling images to PDF...")
                                 try {
-                                    val out = PdfEngine.convertImagesToPdf(
+                                    val result = PdfEngine.convertImagesToPdfWithStats(
                                         context = context,
                                         imageUris = imageUris.toList(),
                                         pageFit = selectedPageFit,
@@ -328,10 +328,18 @@ fun ImagesToPdfScreen(
                                             processState = ProcessState.Processing(p, msg)
                                         }
                                     )
+                                    val details = if (result.skippedImages.isEmpty()) {
+                                        "Created ${result.pageCount}-page PDF from all ${result.totalRequested} images (${PdfEngine.formatFileSize(result.file.length())})."
+                                    } else {
+                                        val skippedSummary = result.skippedImages.joinToString("\n") {
+                                            "• #${it.position} ${it.name}: ${it.reason}"
+                                        }
+                                        "Created ${result.pageCount}-page PDF (${PdfEngine.formatFileSize(result.file.length())}).\nSkipped ${result.skippedImages.size} unreadable ${if (result.skippedImages.size == 1) "image" else "images"}:\n$skippedSummary"
+                                    }
                                     processState = ProcessState.Success(
-                                        outputFile = out,
+                                        outputFile = result.file,
                                         outputName = "Converted_Images.pdf",
-                                        details = "Created ${imageUris.size}-page PDF document (${PdfEngine.formatFileSize(out.length())})"
+                                        details = details
                                     )
                                 } catch (e: Exception) {
                                     processState = ProcessState.Error(e.localizedMessage ?: "Failed to convert images")

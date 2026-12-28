@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.UploadFile
@@ -68,6 +70,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import com.example.engine.FileUtils
+import com.example.engine.FolderSaver
+import com.example.engine.OutputFile
 import com.example.engine.PdfEngine
 import com.example.model.ProcessState
 import com.example.model.SelectedFile
@@ -357,18 +362,58 @@ fun SuccessCard(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var showPreview by remember { mutableStateOf(false) }
-    var saveSuccessMessage by remember { mutableStateOf<String?>(null) }
+    var saveStatusMessage by remember { mutableStateOf<String?>(null) }
+    var saveIsError by remember { mutableStateOf(false) }
+
+    val displayName = state.outputName.ifBlank { state.outputFile.name }
+    val outputExt = FileUtils.extensionOf(displayName)
+    val saveMimeType = when (outputExt) {
+        "zip" -> "application/zip"
+        "png" -> "image/png"
+        "jpg", "jpeg" -> "image/jpeg"
+        else -> "application/pdf"
+    }
+    val hasMultipleImages = state.isImageCollection && state.imageFiles.size > 1
+    val isSingleImage = state.isImageCollection && state.imageFiles.size == 1
 
     val saveFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/pdf")
+        contract = ActivityResultContracts.CreateDocument(saveMimeType)
     ) { destinationUri ->
         if (destinationUri != null) {
             coroutineScope.launch {
                 try {
                     PdfEngine.saveFileToDestination(context, state.outputFile, destinationUri)
-                    saveSuccessMessage = "Saved successfully to your selected folder."
+                    saveIsError = false
+                    saveStatusMessage = if (outputExt == "zip") {
+                        "Saved ZIP archive with ${state.imageFiles.size} images."
+                    } else {
+                        "Saved successfully to your selected location."
+                    }
                 } catch (e: Exception) {
-                    saveSuccessMessage = "Failed to save: ${e.localizedMessage}"
+                    saveIsError = true
+                    saveStatusMessage = "Failed to save: ${e.localizedMessage ?: "Unknown error"}"
+                }
+            }
+        }
+    }
+
+    val saveFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            coroutineScope.launch {
+                try {
+                    val outputs = state.imageFiles.map { OutputFile(it, it.name) }
+                    val savedCount = FolderSaver.saveAll(context, treeUri, outputs)
+                    saveIsError = savedCount == 0
+                    saveStatusMessage = if (savedCount == outputs.size) {
+                        "Saved all $savedCount images to your selected folder."
+                    } else {
+                        "Saved $savedCount of ${outputs.size} images to your selected folder."
+                    }
+                } catch (e: Exception) {
+                    saveIsError = true
+                    saveStatusMessage = "Failed to save folder: ${e.localizedMessage ?: "Unknown error"}"
                 }
             }
         }
@@ -421,12 +466,12 @@ fun SuccessCard(
                 )
             )
 
-            if (saveSuccessMessage != null) {
+            if (saveStatusMessage != null) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = saveSuccessMessage.orEmpty(),
+                    text = saveStatusMessage.orEmpty(),
                     style = MaterialTheme.typography.bodySmall.copy(
-                        color = SuccessGreen,
+                        color = if (saveIsError) PdfRed else SuccessGreen,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center
                     )
@@ -462,13 +507,39 @@ fun SuccessCard(
                             )
                         }
                     }
+                } else if (hasMultipleImages) {
+                    GlassButton(
+                        onClick = { saveFolderLauncher.launch(null) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("save_folder_button"),
+                        isPrimary = false
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderOpen,
+                                contentDescription = "Save to folder",
+                                tint = InkPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                "Save Folder",
+                                color = InkPrimary,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+                }
+
+                val saveLabel = when {
+                    outputExt == "zip" -> "Save ZIP"
+                    isSingleImage -> "Save Image"
+                    else -> "Save File"
                 }
 
                 GlassButton(
-                    onClick = {
-                        val fileName = state.outputName.ifBlank { state.outputFile.name }
-                        saveFileLauncher.launch(fileName)
-                    },
+                    onClick = { saveFileLauncher.launch(displayName) },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("save_result_button"),
@@ -477,13 +548,13 @@ fun SuccessCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Rounded.Download,
-                            contentDescription = "Save",
+                            contentDescription = saveLabel,
                             tint = com.example.ui.theme.OnPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            "Save File",
+                            saveLabel,
                             color = com.example.ui.theme.OnPrimary,
                             style = MaterialTheme.typography.labelLarge
                         )
@@ -498,8 +569,19 @@ fun SuccessCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 GlassButton(
-                    onClick = { sharePdfFile(context, state.outputFile) },
-                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        when {
+                            hasMultipleImages -> shareMultipleImages(context, state.imageFiles)
+                            isSingleImage -> {
+                                val img = state.imageFiles.first()
+                                shareSingleFile(context, img, imageMimeType(listOf(img)))
+                            }
+                            else -> shareSingleFile(context, state.outputFile, "application/pdf")
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("share_result_button"),
                     isPrimary = false
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -511,7 +593,7 @@ fun SuccessCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            "Share",
+                            if (hasMultipleImages) "Share All (${state.imageFiles.size})" else "Share",
                             color = InkSecondary,
                             style = MaterialTheme.typography.labelLarge
                         )
@@ -541,7 +623,16 @@ fun SuccessCard(
     }
 }
 
-private fun sharePdfFile(context: Context, file: File) {
+private fun imageMimeType(files: List<File>): String {
+    val exts = files.map { FileUtils.extensionOf(it.name) }.toSet()
+    return when {
+        exts == setOf("png") -> "image/png"
+        exts.all { it == "jpg" || it == "jpeg" } -> "image/jpeg"
+        else -> "image/*"
+    }
+}
+
+private fun shareSingleFile(context: Context, file: File, mimeType: String) {
     try {
         val uri: Uri = FileProvider.getUriForFile(
             context,
@@ -549,11 +640,45 @@ private fun sharePdfFile(context: Context, file: File) {
             file
         )
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/pdf"
+            type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(file.name, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(shareIntent, "Share PDF File"))
+        val title = if (mimeType.startsWith("image/")) "Share Image" else "Share PDF File"
+        context.startActivity(Intent.createChooser(shareIntent, title))
+    } catch (e: Exception) {
+        e.printStackTrace()
+    }
+}
+
+private fun shareMultipleImages(context: Context, files: List<File>) {
+    val validFiles = files.filter { it.exists() }
+    if (validFiles.isEmpty()) return
+    try {
+        val mime = imageMimeType(validFiles)
+        val uris = ArrayList<Uri>(validFiles.size)
+        for (file in validFiles) {
+            uris.add(
+                FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    file
+                )
+            )
+        }
+        val clip = ClipData.newRawUri(validFiles.first().name, uris.first()).apply {
+            for (i in 1 until uris.size) {
+                addItem(ClipData.Item(uris[i]))
+            }
+        }
+        val shareIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = mime
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            clipData = clip
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(shareIntent, "Share ${validFiles.size} Images"))
     } catch (e: Exception) {
         e.printStackTrace()
     }

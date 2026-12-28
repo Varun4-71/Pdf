@@ -87,8 +87,14 @@ fun PageNumbersScreen(
                 val name = PdfEngine.getFileName(context, uri)
                 val size = PdfEngine.getFileSize(context, uri)
                 val pages = PdfEngine.getPageCount(context, uri)
-                selectedFile = SelectedFile(uri, name, size, pages)
-                processState = ProcessState.Idle
+                if (pages <= 0) {
+                    selectedFile = null
+                    processState = ProcessState.Error("This PDF appears to be empty, damaged, or password-protected.")
+                } else {
+                    selectedFile = SelectedFile(uri, name, size, pages)
+                    if (pages <= 1) startFromPage = 1
+                    processState = ProcessState.Idle
+                }
             }
         }
     }
@@ -242,7 +248,8 @@ fun PageNumbersScreen(
                                     }
 
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        listOf(1, 2).forEach { pageNum ->
+                                        val options = if ((selectedFile?.pageCount ?: 1) > 1) listOf(1, 2) else listOf(1)
+                                        options.forEach { pageNum ->
                                             val isSel = startFromPage == pageNum
                                             Box(
                                                 modifier = Modifier
@@ -315,10 +322,13 @@ fun PageNumbersScreen(
                                             processState = ProcessState.Processing(p, msg)
                                         }
                                     )
+                                    val totalPages = selectedFile!!.pageCount
+                                    val numberedCount = (totalPages - (startFromPage - 1)).coerceAtLeast(0)
+                                    val skippedNote = if (startFromPage > 1) " (skipped cover)" else ""
                                     processState = ProcessState.Success(
                                         outputFile = out,
                                         outputName = "Numbered_${selectedFile!!.name}",
-                                        details = "Numbered ${selectedFile!!.pageCount} pages using ${selectedFormat.preview} at ${selectedPosition.title} (${PdfEngine.formatFileSize(out.length())})"
+                                        details = "Added vector page numbers to $numberedCount of $totalPages pages$skippedNote at ${selectedPosition.title} (${PdfEngine.formatFileSize(out.length())})"
                                     )
                                 } catch (e: Exception) {
                                     processState = ProcessState.Error(e.localizedMessage ?: "Failed to add page numbers")

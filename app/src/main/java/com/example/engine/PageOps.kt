@@ -95,10 +95,82 @@ object PageOps {
     data class PageRef(val source: Int, val page: Int, val rotationDelta: Int = 0)
 
     private fun open(file: File): PDDocument {
-        return PDDocument.load(file, MemoryUsageSetting.setupMixed(24L * 1024L * 1024L))
+        return PdfEngine.loadPdfSafely(file)
     }
 
-    private fun normRot(v: Int): Int = ((v % 360) + 360) % 360
+    internal fun normRot(v: Int): Int = ((v % 360) + 360) % 360
+
+    /**
+     * Reliably copies a single page from [src] into [dst], explicitly preserving effective
+     * MediaBox, CropBox, rotation, inherited Resources, optional Trim/Bleed/Art boxes,
+     * and page content. Keep [src] open until after [dst] is saved.
+     */
+    fun copyPage(
+        dst: PDDocument,
+        src: PDDocument,
+        pageIndex: Int,
+        rotationDelta: Int = 0
+    ): PDPage {
+        if (pageIndex !in 0 until src.numberOfPages) {
+            throw IndexOutOfBoundsException("Page ${pageIndex + 1} is outside this document (1-${src.numberOfPages}).")
+        }
+        val srcPage = src.getPage(pageIndex)
+        val effectiveMediaBox = srcPage.mediaBox
+        val effectiveCropBox = srcPage.cropBox
+        val effectiveRotation = normRot(srcPage.rotation)
+        val effectiveResources = srcPage.resources
+        val explicitTrimBox = if (srcPage.cosObject.containsKey(COSName.TRIM_BOX)) srcPage.trimBox else null
+        val explicitBleedBox = if (srcPage.cosObject.containsKey(COSName.BLEED_BOX)) srcPage.bleedBox else null
+        val explicitArtBox = if (srcPage.cosObject.containsKey(COSName.ART_BOX)) srcPage.artBox else null
+
+        val imported = dst.importPage(srcPage)
+
+        if (effectiveMediaBox != null) {
+            imported.mediaBox = PDRectangle(
+                effectiveMediaBox.lowerLeftX,
+                effectiveMediaBox.lowerLeftY,
+                effectiveMediaBox.width,
+                effectiveMediaBox.height
+            )
+        }
+        if (effectiveCropBox != null) {
+            imported.cropBox = PDRectangle(
+                effectiveCropBox.lowerLeftX,
+                effectiveCropBox.lowerLeftY,
+                effectiveCropBox.width,
+                effectiveCropBox.height
+            )
+        }
+        if (explicitTrimBox != null) {
+            imported.trimBox = PDRectangle(
+                explicitTrimBox.lowerLeftX,
+                explicitTrimBox.lowerLeftY,
+                explicitTrimBox.width,
+                explicitTrimBox.height
+            )
+        }
+        if (explicitBleedBox != null) {
+            imported.bleedBox = PDRectangle(
+                explicitBleedBox.lowerLeftX,
+                explicitBleedBox.lowerLeftY,
+                explicitBleedBox.width,
+                explicitBleedBox.height
+            )
+        }
+        if (explicitArtBox != null) {
+            imported.artBox = PDRectangle(
+                explicitArtBox.lowerLeftX,
+                explicitArtBox.lowerLeftY,
+                explicitArtBox.width,
+                explicitArtBox.height
+            )
+        }
+        if (effectiveResources != null && imported.cosObject.getDictionaryObject(COSName.RESOURCES) == null) {
+            imported.resources = effectiveResources
+        }
+        imported.rotation = normRot(effectiveRotation + rotationDelta)
+        return imported
+    }
 
     fun pageCountOf(file: File): Int {
         return try {
@@ -140,8 +212,7 @@ object PageOps {
             for ((i, ref) in order.withIndex()) {
                 if (i % 4 == 0) onProgress(0.05f + 0.85f * i / order.size, "Adding page ${i + 1} of ${order.size}")
                 val src = docs[ref.source]
-                val imported = result.importPage(src.getPage(ref.page))
-                if (ref.rotationDelta != 0) imported.rotation = normRot(imported.rotation + ref.rotationDelta)
+                copyPage(result, src, ref.page, ref.rotationDelta)
             }
             try {
                 if (docs.isNotEmpty()) result.documentInformation = docs[0].documentInformation
@@ -243,7 +314,7 @@ object PageOps {
                 if (group.isEmpty()) continue
                 val doc = PDDocument()
                 try {
-                    for (p in group) doc.importPage(src.getPage(p))
+                    for (p in group) copyPage(doc, src, p)
                     val label = if (group.size == 1) {
                         "page" + (group[0] + 1)
                     } else {
@@ -419,7 +490,7 @@ object PageOps {
         try {
             val list = pages ?: (0 until src.numberOfPages).toList()
             for (p in list) {
-                val imported = dst.importPage(src.getPage(p))
+                val imported = copyPage(dst, src, p)
                 if (!includeAnnotations) {
                     try {
                         imported.annotations = ArrayList<PDAnnotation>()
@@ -475,7 +546,7 @@ object PageOps {
 
     // ---------------------------------------------------------------- overlay layers
 
-    private class PageGeo(
+    internal class PageGeo(
         val w: Float,
         val h: Float,
         val a: Float,
@@ -487,7 +558,7 @@ object PageOps {
     )
 
     /** Describes the page as the reader sees it and how to map that view back to PDF user space. */
-    private fun geometry(page: PDPage): PageGeo {
+    internal fun geometry(page: PDPage): PageGeo {
         val cb = page.cropBox
         val rot = normRot(page.rotation)
         val cw = cb.width

@@ -225,7 +225,7 @@ fun CompressScreen(
                             coroutineScope.launch {
                                 processState = ProcessState.Processing(0.05f, "Optimizing PDF pages...")
                                 try {
-                                    val out = PdfEngine.compressPdf(
+                                    val result = PdfEngine.compressPdfWithStats(
                                         context = context,
                                         inputUri = selectedFile!!.uri,
                                         level = selectedLevel,
@@ -233,20 +233,22 @@ fun CompressScreen(
                                             processState = ProcessState.Processing(p, msg)
                                         }
                                     )
-                                    val origSize = selectedFile!!.sizeBytes
-                                    val newSize = out.length()
-                                    val savedPct = if (origSize > 0) {
-                                        (((origSize - newSize).toFloat() / origSize) * 100).toInt().coerceAtLeast(0)
-                                    } else 0
+                                    val origFmt = PdfEngine.formatFileSize(result.originalBytes)
+                                    val newFmt = PdfEngine.formatFileSize(result.compressedBytes)
+                                    val imageNote = when {
+                                        result.imagesFound == 0 -> "No embedded images found; text and vectors preserved."
+                                        result.imagesOptimized > 0 -> "Optimized ${result.imagesOptimized} of ${result.imagesFound} images; text and vectors preserved."
+                                        else -> "Checked ${result.imagesFound} images — none could be reduced further."
+                                    }
 
-                                    val details = if (savedPct > 0) {
-                                        "Reduced from ${PdfEngine.formatFileSize(origSize)} to ${PdfEngine.formatFileSize(newSize)} (Saved $savedPct%!)"
+                                    val details = if (result.keptOriginal || result.savedBytes <= 0L) {
+                                        "File size could not be reduced, so the original PDF was kept ($origFmt → $newFmt). $imageNote"
                                     } else {
-                                        "Optimized document (${PdfEngine.formatFileSize(newSize)})"
+                                        "Reduced from $origFmt to $newFmt (Saved ${result.savedPercent}%). $imageNote"
                                     }
 
                                     processState = ProcessState.Success(
-                                        outputFile = out,
+                                        outputFile = result.file,
                                         outputName = "Compressed_${selectedFile!!.name}",
                                         details = details
                                     )

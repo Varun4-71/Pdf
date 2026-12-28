@@ -94,10 +94,16 @@ data class PageItem(
     var isSelected: Boolean = true
 )
 
-enum class CompressionLevel(val title: String, val description: String, val scale: Float, val quality: Int) {
-    LIGHT("Light Compression", "High quality (150 DPI, 85% quality)", 1.0f, 85),
-    STANDARD("Standard (Recommended)", "Balanced quality & size (120 DPI, 70% quality)", 0.8f, 70),
-    STRONG("Strong Compression", "Smallest size for sharing (90 DPI, 50% quality)", 0.6f, 50)
+enum class CompressionLevel(
+    val title: String,
+    val description: String,
+    val scale: Float,
+    val quality: Int,
+    val targetDpi: Int
+) {
+    LIGHT("Light Compression", "High quality (150 DPI images, 85% JPEG)", 1.0f, 85, 150),
+    STANDARD("Standard (Recommended)", "Balanced size & quality (120 DPI images, 70% JPEG)", 0.8f, 70, 120),
+    STRONG("Strong Compression", "Smallest size for sharing (90 DPI images, 50% JPEG)", 0.6f, 50, 90)
 }
 
 enum class PageNumberPosition(val title: String) {

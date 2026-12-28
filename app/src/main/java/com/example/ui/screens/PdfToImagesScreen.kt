@@ -29,6 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,6 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.engine.FileUtils
+import com.example.engine.PageRanges
 import com.example.engine.PdfEngine
 import com.example.model.ProcessState
 import com.example.model.SelectedFile
@@ -57,10 +61,12 @@ import com.example.ui.components.FilePickerCard
 import com.example.ui.components.GlassTopBar
 import com.example.ui.components.ProcessingCard
 import com.example.ui.components.SuccessCard
+import com.example.ui.theme.BorderStrong
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.GlassButton
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.MeshBackground
+import com.example.ui.theme.PdfRed
 import com.example.ui.theme.PrimaryBlue
 import com.example.ui.theme.PrimaryBlueSoft
 import com.example.ui.theme.SurfaceSubtle
@@ -80,8 +86,24 @@ fun PdfToImagesScreen(
     var selectedFile by remember { mutableStateOf<SelectedFile?>(null) }
     var selectedFormat by remember { mutableStateOf("PNG") }
     var selectedDpi by remember { mutableStateOf("Standard") } // Standard (150 DPI) or High (300 DPI)
-    var extractedImages = remember { mutableStateListOf<File>() }
+    var pageRangeText by remember { mutableStateOf("") } // blank = all pages
+    val extractedImages = remember { mutableStateListOf<File>() }
     var processState by remember { mutableStateOf<ProcessState>(ProcessState.Idle) }
+
+    val rangeValidation = remember(pageRangeText, selectedFile?.pageCount) {
+        val total = selectedFile?.pageCount ?: 0
+        if (total <= 0) {
+            null to null
+        } else {
+            try {
+                PageRanges.parse(pageRangeText, total, allowBlank = true) to null
+            } catch (e: IllegalArgumentException) {
+                null to (e.localizedMessage ?: "Invalid page range")
+            }
+        }
+    }
+    val selectedPageIndices = rangeValidation.first
+    val rangeError = rangeValidation.second
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -92,6 +114,7 @@ fun PdfToImagesScreen(
                 val size = PdfEngine.getFileSize(context, uri)
                 val pages = PdfEngine.getPageCount(context, uri)
                 selectedFile = SelectedFile(uri, name, size, pages)
+                pageRangeText = ""
                 extractedImages.clear()
                 processState = ProcessState.Idle
             }
@@ -123,6 +146,7 @@ fun PdfToImagesScreen(
                         onPickFile = { filePickerLauncher.launch(arrayOf("application/pdf")) },
                         onRemoveFile = {
                             selectedFile = null
+                            pageRangeText = ""
                             extractedImages.clear()
                             processState = ProcessState.Idle
                         },
@@ -213,6 +237,57 @@ fun PdfToImagesScreen(
                                         }
                                     }
                                 }
+
+                                Spacer(modifier = Modifier.height(14.dp))
+
+                                // Optional page selection
+                                Text(
+                                    text = "Pages to Export (leave blank for all)",
+                                    style = MaterialTheme.typography.bodySmall.copy(color = TextSecondary)
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                OutlinedTextField(
+                                    value = pageRangeText,
+                                    onValueChange = {
+                                        pageRangeText = it
+                                        if (processState is ProcessState.Error || processState is ProcessState.Success) {
+                                            processState = ProcessState.Idle
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("pdf_to_images_page_range_input"),
+                                    singleLine = true,
+                                    isError = rangeError != null,
+                                    shape = RoundedCornerShape(10.dp),
+                                    placeholder = {
+                                        val total = selectedFile?.pageCount ?: 1
+                                        Text("All pages (1-$total), e.g. 1-3, 5", color = TextMuted)
+                                    },
+                                    supportingText = {
+                                        val total = selectedFile?.pageCount ?: 0
+                                        when {
+                                            rangeError != null -> Text(rangeError, color = PdfRed)
+                                            pageRangeText.isBlank() && total > 0 ->
+                                                Text("All $total pages will be exported", color = TextMuted)
+                                            selectedPageIndices != null ->
+                                                Text(
+                                                    "Will export ${selectedPageIndices.size} ${if (selectedPageIndices.size == 1) "page" else "pages"}: ${PageRanges.describe(selectedPageIndices)}",
+                                                    color = TextSecondary
+                                                )
+                                        }
+                                    },
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = PrimaryBlue,
+                                        unfocusedBorderColor = BorderStrong,
+                                        errorBorderColor = PdfRed,
+                                        focusedTextColor = TextPrimary,
+                                        unfocusedTextColor = TextPrimary,
+                                        focusedContainerColor = SurfaceWhite,
+                                        unfocusedContainerColor = SurfaceWhite,
+                                        cursorColor = PrimaryBlue
+                                    )
+                                )
                             }
                         }
                     }
@@ -243,6 +318,11 @@ fun PdfToImagesScreen(
                                     key = { _, imgFile -> imgFile.absolutePath },
                                     contentType = { _, _ -> "rendered_page" }
                                 ) { index, imgFile ->
+                                    val pageLabel = remember(imgFile.name, index) {
+                                        val m = Regex("_page_(\\d+)\\.").find(imgFile.name)
+                                        val num = m?.groupValues?.getOrNull(1)?.toIntOrNull() ?: (index + 1)
+                                        "Page $num"
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .aspectRatio(0.75f)
@@ -252,7 +332,7 @@ fun PdfToImagesScreen(
                                     ) {
                                         AsyncImage(
                                             model = imgFile,
-                                            contentDescription = "Page ${index + 1}",
+                                            contentDescription = pageLabel,
                                             modifier = Modifier.fillMaxSize(),
                                             contentScale = ContentScale.Fit
                                         )
@@ -266,7 +346,7 @@ fun PdfToImagesScreen(
                                                 .align(Alignment.BottomCenter)
                                         ) {
                                             Text(
-                                                text = "Page ${index + 1}",
+                                                text = pageLabel,
                                                 fontSize = 10.sp,
                                                 color = Color.White,
                                                 fontWeight = FontWeight.Bold
@@ -310,17 +390,26 @@ fun PdfToImagesScreen(
                         .fillMaxWidth()
                         .padding(16.dp)
                 ) {
+                    val exportCount = selectedPageIndices?.size ?: selectedFile!!.pageCount
                     GlassButton(
                         onClick = {
+                            if (rangeError != null) {
+                                processState = ProcessState.Error(rangeError)
+                                return@GlassButton
+                            }
+                            val file = selectedFile ?: return@GlassButton
                             coroutineScope.launch {
-                                processState = ProcessState.Processing(0.1f, "Rendering PDF pages...")
+                                processState = ProcessState.Processing(0.08f, "Rendering PDF pages...")
                                 try {
-                                    val factor = if (selectedDpi == "High") 3.0f else 1.8f
+                                    val factor = if (selectedDpi == "High") 300f / 72f else 150f / 72f
+                                    val indicesToExport = if (pageRangeText.isBlank()) null else selectedPageIndices
                                     val images = PdfEngine.convertPdfToImages(
                                         context = context,
-                                        inputUri = selectedFile!!.uri,
+                                        inputUri = file.uri,
                                         format = selectedFormat,
                                         dpiFactor = factor,
+                                        baseName = file.name,
+                                        selectedPageIndices = indicesToExport,
                                         onProgress = { p, msg ->
                                             processState = ProcessState.Processing(p, msg)
                                         }
@@ -328,19 +417,33 @@ fun PdfToImagesScreen(
                                     extractedImages.clear()
                                     extractedImages.addAll(images)
 
-                                    val firstImage = images.firstOrNull() ?: File(context.cacheDir, "sample.png")
-                                    processState = ProcessState.Success(
-                                        outputFile = firstImage,
-                                        outputName = "Page_1.${if (selectedFormat == "PNG") "png" else "jpg"}",
-                                        details = "Successfully converted all ${images.size} pages into $selectedFormat images!",
-                                        isImageCollection = true,
-                                        imageFiles = images
-                                    )
+                                    if (images.size > 1) {
+                                        processState = ProcessState.Processing(0.97f, "Packaging ${images.size} images into ZIP...")
+                                        val base = FileUtils.baseNameOf(file.name)
+                                        val zipFile = PdfEngine.zipFiles(context, images, "${base}_images")
+                                        processState = ProcessState.Success(
+                                            outputFile = zipFile,
+                                            outputName = "${FileUtils.safeName(base)}_images.zip",
+                                            details = "Exported ${images.size} $selectedFormat images (${PdfEngine.formatFileSize(zipFile.length())} ZIP). Save as ZIP, save to a folder, or share all images.",
+                                            isImageCollection = true,
+                                            imageFiles = images
+                                        )
+                                    } else {
+                                        val single = images.first()
+                                        processState = ProcessState.Success(
+                                            outputFile = single,
+                                            outputName = single.name,
+                                            details = "Exported 1 $selectedFormat image (${single.name}, ${PdfEngine.formatFileSize(single.length())}).",
+                                            isImageCollection = true,
+                                            imageFiles = images
+                                        )
+                                    }
                                 } catch (e: Exception) {
                                     processState = ProcessState.Error(e.localizedMessage ?: "Failed to convert PDF to images")
                                 }
                             }
                         },
+                        enabled = rangeError == null,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("execute_pdf_to_images_button"),
@@ -354,7 +457,11 @@ fun PdfToImagesScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Extract ${selectedFile!!.pageCount} Pages as Images",
+                                text = when {
+                                    exportCount == 1 -> "Export 1 Page as Image"
+                                    pageRangeText.isBlank() -> "Export All $exportCount Pages as Images"
+                                    else -> "Export $exportCount Selected Pages"
+                                },
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 15.sp,
                                 color = Color.White
