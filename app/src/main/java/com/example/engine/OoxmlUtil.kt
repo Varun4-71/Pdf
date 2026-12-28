@@ -112,23 +112,34 @@ internal object Ooxml {
         return parts.joinToString("/")
     }
 
+    internal fun computeSampleSize(outWidth: Int, outHeight: Int, maxDim: Int): Int {
+        if (outWidth <= 0 || outHeight <= 0 || maxDim <= 0) return 1
+        var sample = 1
+        while (outWidth / sample > maxDim || outHeight / sample > maxDim) {
+            if (sample >= 32) break
+            sample *= 2
+        }
+        return sample
+    }
+
     /** Decodes an embedded picture, sub-sampling very large images so a phone does not run out of memory. */
     fun decodeBitmap(bytes: ByteArray, maxDim: Int): Bitmap? {
+        if (bytes.isEmpty()) return null
         val bounds = BitmapFactory.Options()
         bounds.inJustDecodeBounds = true
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
-        while (bounds.outWidth / sample > maxDim * 2 || bounds.outHeight / sample > maxDim * 2) {
-            sample *= 2
+        var sample = computeSampleSize(bounds.outWidth, bounds.outHeight, maxDim)
+        while (sample <= 32) {
+            val options = BitmapFactory.Options()
+            options.inSampleSize = sample
+            try {
+                return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            } catch (_: OutOfMemoryError) {
+                sample *= 2
+            }
         }
-        val options = BitmapFactory.Options()
-        options.inSampleSize = sample
-        return try {
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-        } catch (e: OutOfMemoryError) {
-            null
-        }
+        return null
     }
 
     fun emuToPt(emu: Long): Float = emu / 12700f

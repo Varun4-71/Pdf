@@ -724,15 +724,44 @@ fun FileRow(
 }
 
 object ThumbCache {
-    private val cache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
+    private val maxCacheBytes: Int = (Runtime.getRuntime().maxMemory() / 12L)
+        .toInt()
+        .coerceIn(8 * 1024 * 1024, 24 * 1024 * 1024)
+
+    private val cache = object : LruCache<String, Bitmap>(maxCacheBytes) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
-    fun get(key: String): Bitmap? = cache.get(key)
+    fun get(key: String): Bitmap? {
+        val bmp = cache.get(key) ?: return null
+        if (bmp.isRecycled) {
+            cache.remove(key)
+            return null
+        }
+        return bmp
+    }
 
     fun put(key: String, bitmap: Bitmap) {
-        cache.put(key, bitmap)
+        if (!bitmap.isRecycled) {
+            cache.put(key, bitmap)
+        }
     }
+
+    fun trim(severe: Boolean) {
+        if (severe) {
+            cache.evictAll()
+        } else {
+            cache.trimToSize(maxCacheBytes / 2)
+        }
+    }
+
+    fun clear() {
+        cache.evictAll()
+    }
+
+    internal fun maxBytes(): Int = maxCacheBytes
+
+    internal fun sizeBytes(): Int = cache.size()
 }
 
 /** One page of a local PDF file as a small picture, optionally turned by [rotation] degrees. */
@@ -750,13 +779,17 @@ fun PdfThumbnail(
     var bitmap by remember(key) { mutableStateOf<Bitmap?>(ThumbCache.get(key)) }
     LaunchedEffect(key) {
         if (bitmap == null) {
-            val base = PdfEngine.renderPageThumbnailFromFile(file, pageIndex, widthPx)
-            if (base != null) {
+            val base = com.example.engine.ThumbnailPool.render(file, pageIndex, widthPx)
+            if (base != null && !base.isRecycled) {
                 val result: Bitmap = if (turn != 0) {
                     withContext(Dispatchers.Default) {
                         val m = Matrix()
                         m.postRotate(turn.toFloat())
-                        Bitmap.createBitmap(base, 0, 0, base.width, base.height, m, true)
+                        val rotated = Bitmap.createBitmap(base, 0, 0, base.width, base.height, m, true)
+                        if (rotated !== base) {
+                            base.recycle()
+                        }
+                        rotated
                     }
                 } else {
                     base
@@ -768,7 +801,7 @@ fun PdfThumbnail(
     }
     Box(modifier = modifier.background(Color.White), contentAlignment = Alignment.Center) {
         val shown = bitmap
-        if (shown != null) {
+        if (shown != null && !shown.isRecycled) {
             val imageBitmap = remember(shown) { shown.asImageBitmap() }
             Image(
                 bitmap = imageBitmap,

@@ -263,14 +263,16 @@ object PdfEngine {
             }
         } catch (e: Exception) {
             // fallback via PDFBox
+            var temp: File? = null
             try {
-                val temp = copyUriToTemp(context, uri)
+                temp = copyUriToTemp(context, uri)
                 PDDocument.load(temp).use { doc ->
                     count = doc.numberOfPages
                 }
-                temp.delete()
             } catch (ex: Exception) {
                 ex.printStackTrace()
+            } finally {
+                temp?.delete()
             }
         }
         count
@@ -287,9 +289,9 @@ object PdfEngine {
                 PdfRenderer(pfd).use { renderer ->
                     if (pageIndex in 0 until renderer.pageCount) {
                         renderer.openPage(pageIndex).use { page ->
-                            val scale = targetWidth.toFloat() / page.width.toFloat()
-                            val targetHeight = (page.height * scale).toInt().coerceAtLeast(50)
-                            val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+                            val dims = ThumbnailPool.computeThumbnailSize(page.width, page.height, targetWidth)
+                                ?: return@withContext null
+                            val bitmap = Bitmap.createBitmap(dims.first, dims.second, Bitmap.Config.ARGB_8888)
                             bitmap.eraseColor(AndroidColor.WHITE)
                             page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                             return@withContext bitmap
@@ -297,6 +299,8 @@ object PdfEngine {
                     }
                 }
             }
+        } catch (_: OutOfMemoryError) {
+            return@withContext null
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -307,27 +311,7 @@ object PdfEngine {
         file: File,
         pageIndex: Int,
         targetWidth: Int = 300
-    ): Bitmap? = withContext(Dispatchers.IO) {
-        try {
-            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-                PdfRenderer(pfd).use { renderer ->
-                    if (pageIndex in 0 until renderer.pageCount) {
-                        renderer.openPage(pageIndex).use { page ->
-                            val scale = targetWidth.toFloat() / page.width.toFloat()
-                            val targetHeight = (page.height * scale).toInt().coerceAtLeast(50)
-                            val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
-                            bitmap.eraseColor(AndroidColor.WHITE)
-                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            return@withContext bitmap
-                        }
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        null
-    }
+    ): Bitmap? = ThumbnailPool.render(file, pageIndex, targetWidth)
 
     // 1. MERGE PDFs
     suspend fun mergePdfs(

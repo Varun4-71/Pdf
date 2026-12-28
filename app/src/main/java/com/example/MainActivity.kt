@@ -1,9 +1,13 @@
 package com.example
 
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -28,7 +32,9 @@ import androidx.navigation.navArgument
 import com.example.engine.FileUtils
 import com.example.engine.PdfEngine
 import com.example.engine.ThemeStore
+import com.example.engine.ThumbnailPool
 import com.example.engine.ViewerLaunch
+import com.example.ui.components.ThumbCache
 import com.example.model.PdfTool
 import com.example.ui.screens.BatchScreen
 import com.example.ui.screens.BlankPdfScreen
@@ -67,7 +73,9 @@ class MainActivity : ComponentActivity() {
         // Initialize embedded PDFBox runtime and persisted theme preferences
         ThemeStore.init(this)
         PdfEngine.initialize(this)
-        FileUtils.pruneCache(this, 12L * 60L * 60L * 1000L)
+        lifecycleScope.launch(Dispatchers.IO) {
+            FileUtils.pruneCache(applicationContext, 12L * 60L * 60L * 1000L)
+        }
         handleIncoming(intent)
 
         setContent {
@@ -219,6 +227,22 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            ThumbCache.clear()
+            ThumbnailPool.closeAll()
+        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            ThumbCache.trim(severe = false)
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        ThumbCache.clear()
+        ThumbnailPool.closeAll()
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -62,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.PdfEngine
+import com.example.engine.ThumbnailSession
 import com.example.model.PageItem
 import com.example.model.ProcessState
 import com.example.model.SelectedFile
@@ -70,6 +71,7 @@ import com.example.ui.components.FilePickerCard
 import com.example.ui.components.GlassTopBar
 import com.example.ui.components.ProcessingCard
 import com.example.ui.components.SuccessCard
+import com.example.ui.components.ThumbCache
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.DangerSoft
@@ -96,20 +98,24 @@ fun OrganizeScreen(
     val coroutineScope = rememberCoroutineScope()
     var selectedFile by remember { mutableStateOf<SelectedFile?>(null) }
     val pageItems = remember { mutableStateListOf<PageItem>() }
-    val pageBitmaps = remember { mutableStateMapOf<Int, Bitmap>() }
-    var isLoadingThumbnails by remember { mutableStateOf(false) }
+    var thumbSession by remember { mutableStateOf<ThumbnailSession?>(null) }
     var processState by remember { mutableStateOf<ProcessState>(ProcessState.Idle) }
     var loadJob by remember { mutableStateOf<Job?>(null) }
     var docGeneration by remember { mutableIntStateOf(0) }
+
+    fun releaseSession() {
+        val old = thumbSession
+        thumbSession = null
+        old?.close()
+    }
 
     fun clearLoadedDocument() {
         docGeneration += 1
         loadJob?.cancel()
         loadJob = null
-        isLoadingThumbnails = false
+        releaseSession()
         selectedFile = null
         pageItems.clear()
-        pageBitmaps.clear()
         processState = ProcessState.Idle
     }
 
@@ -117,6 +123,7 @@ fun OrganizeScreen(
         onDispose {
             loadJob?.cancel()
             loadJob = null
+            releaseSession()
         }
     }
 
@@ -127,9 +134,8 @@ fun OrganizeScreen(
             docGeneration += 1
             val myGen = docGeneration
             loadJob?.cancel()
-            isLoadingThumbnails = false
+            releaseSession()
             pageItems.clear()
-            pageBitmaps.clear()
             selectedFile = null
             processState = ProcessState.Idle
 
@@ -137,45 +143,38 @@ fun OrganizeScreen(
                 try {
                     val name = PdfEngine.getFileName(context, uri)
                     val size = PdfEngine.getFileSize(context, uri)
-                    val pages = PdfEngine.getPageCount(context, uri)
+                    val session = ThumbnailSession.open(context, uri)
                     ensureActive()
-                    if (docGeneration != myGen) return@launch
+                    if (docGeneration != myGen) {
+                        session?.close()
+                        return@launch
+                    }
+
+                    val pages = session?.pageCount ?: PdfEngine.getPageCount(context, uri)
+                    ensureActive()
+                    if (docGeneration != myGen) {
+                        session?.close()
+                        return@launch
+                    }
 
                     if (pages <= 0) {
-                        isLoadingThumbnails = false
+                        session?.close()
                         processState = ProcessState.Error(
                             "This PDF has no readable pages. It may be password-protected, damaged, or unsupported."
                         )
                         return@launch
                     }
 
+                    thumbSession = session
                     selectedFile = SelectedFile(uri, name, size, pages)
                     for (i in 0 until pages) {
                         pageItems.add(PageItem(pageIndex = i, originalPageNumber = i + 1))
-                    }
-
-                    isLoadingThumbnails = true
-                    for (i in 0 until pages) {
-                        ensureActive()
-                        if (docGeneration != myGen) return@launch
-                        val bmp = PdfEngine.renderPageThumbnail(context, uri, i, targetWidth = 250)
-                        ensureActive()
-                        if (docGeneration != myGen) {
-                            bmp?.recycle()
-                            return@launch
-                        }
-                        if (bmp != null) {
-                            pageBitmaps[i] = bmp
-                        }
-                    }
-                    if (docGeneration == myGen) {
-                        isLoadingThumbnails = false
                     }
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (e: Exception) {
                     if (docGeneration == myGen) {
-                        isLoadingThumbnails = false
+                        releaseSession()
                         processState = ProcessState.Error(
                             e.localizedMessage ?: "Failed to load this PDF."
                         )
@@ -229,22 +228,17 @@ fun OrganizeScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                             )
-                            if (isLoadingThumbnails) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(14.dp),
-                                        color = NeonCyan,
-                                        strokeWidth = 2.dp
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Rendering...", fontSize = 11.sp, color = TextMuted)
-                                }
-                            }
                         }
                     }
 
-                    // Pages grid
+                    // Pages grid (on-demand thumbnail loading via shared ThumbnailSession + bounded ThumbCache)
                     item {
+                        val currentDoc = selectedFile
+                        val docStamp = if (currentDoc != null) {
+                            "${currentDoc.uri}|${currentDoc.sizeBytes}|${currentDoc.pageCount}"
+                        } else {
+                            ""
+                        }
                         Box(modifier = Modifier.height(380.dp)) {
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(2),
@@ -257,9 +251,21 @@ fun OrganizeScreen(
                                     key = { _, item -> item.pageIndex },
                                     contentType = { _, _ -> "page_card" }
                                 ) { index, item ->
+                                    val cacheKey = "$docStamp#${item.pageIndex}@250"
+                                    var thumb by remember(cacheKey) { mutableStateOf(ThumbCache.get(cacheKey)) }
+                                    val activeSession = thumbSession
+                                    LaunchedEffect(cacheKey, activeSession) {
+                                        if (thumb == null && activeSession != null) {
+                                            val bmp = activeSession.renderPage(item.pageIndex, targetWidth = 250)
+                                            if (bmp != null && !bmp.isRecycled) {
+                                                ThumbCache.put(cacheKey, bmp)
+                                                thumb = bmp
+                                            }
+                                        }
+                                    }
                                     PageCard(
                                         item = item,
-                                        bitmap = pageBitmaps[item.pageIndex],
+                                        bitmap = thumb,
                                         currentIndex = index,
                                         isFirst = index == 0,
                                         isLast = index == pageItems.size - 1,
@@ -441,9 +447,10 @@ private fun PageCard(
                     .border(1.dp, BorderSubtle, RoundedCornerShape(8.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                if (bitmap != null) {
+                if (bitmap != null && !bitmap.isRecycled) {
+                    val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
                     Image(
-                        bitmap = bitmap.asImageBitmap(),
+                        bitmap = imageBitmap,
                         contentDescription = "Page ${item.originalPageNumber} thumbnail",
                         modifier = Modifier
                             .fillMaxSize()

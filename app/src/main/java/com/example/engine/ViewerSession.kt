@@ -31,13 +31,14 @@ import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.yield
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -149,16 +150,32 @@ class ViewerSession private constructor(
     @Volatile
     private var closed = false
 
-    private val linkCache = ConcurrentHashMap<Int, List<PageLink>>()
-    private val wordCache = ConcurrentHashMap<Int, PageWords>()
-    private val textCache = ConcurrentHashMap<Int, String>()
+    private val linkCache = LruCache<Int, List<PageLink>>(LINK_CACHE_LIMIT)
+    private val wordCache = LruCache<Int, PageWords>(WORD_CACHE_LIMIT)
+    private val textCache = LruCache<Int, String>(TEXT_CACHE_LIMIT)
 
-    private val cache: LruCache<String, Bitmap>
+    private val maxCacheBytes: Int = (Runtime.getRuntime().maxMemory() / 8L)
+        .toInt()
+        .coerceIn(12 * 1024 * 1024, 96 * 1024 * 1024)
 
-    init {
-        val maxBytes = (Runtime.getRuntime().maxMemory() / 6L).toInt().coerceIn(16 * 1024 * 1024, 160 * 1024 * 1024)
-        cache = object : LruCache<String, Bitmap>(maxBytes) {
-            override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    private val cache: LruCache<String, Bitmap> = object : LruCache<String, Bitmap>(maxCacheBytes) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
+    fun clearTransientCaches() {
+        linkCache.evictAll()
+        wordCache.evictAll()
+        textCache.evictAll()
+    }
+
+    fun trimMemory(severe: Boolean) {
+        if (severe) {
+            cache.evictAll()
+            clearTransientCaches()
+        } else {
+            cache.trimToSize(maxCacheBytes / 2)
+            wordCache.trimToSize(WORD_CACHE_LIMIT / 2)
+            textCache.trimToSize(TEXT_CACHE_LIMIT / 2)
         }
     }
 
@@ -265,6 +282,7 @@ class ViewerSession private constructor(
         if (closed) return
         closed = true
         cache.evictAll()
+        clearTransientCaches()
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 renderLock.withLock {
@@ -385,10 +403,10 @@ class ViewerSession private constructor(
     // ---------------------------------------------------------------- links
 
     suspend fun loadLinks(index: Int): List<PageLink> {
-        val cached = linkCache[index]
+        val cached = linkCache.get(index)
         if (cached != null) return cached
         val links = withBox { doc -> extractLinks(doc, index) } ?: emptyList()
-        linkCache[index] = links
+        linkCache.put(index, links)
         return links
     }
 
@@ -499,7 +517,7 @@ class ViewerSession private constructor(
     // ---------------------------------------------------------------- text, search and reflow
 
     suspend fun pageWords(index: Int): PageWords? {
-        val cached = wordCache[index]
+        val cached = wordCache.get(index)
         if (cached != null) return cached
         val result = withBox { doc ->
             val stripper = WordCollector()
@@ -509,12 +527,12 @@ class ViewerSession private constructor(
             stripper.getText(doc)
             PageWords(stripper.pageW, stripper.pageH, stripper.words)
         }
-        if (result != null) wordCache[index] = result
+        if (result != null) wordCache.put(index, result)
         return result
     }
 
     suspend fun pageText(index: Int): String {
-        val cached = textCache[index]
+        val cached = textCache.get(index)
         if (cached != null) return cached
         val text = withBox { doc ->
             val stripper = PDFTextStripper()
@@ -523,7 +541,7 @@ class ViewerSession private constructor(
             stripper.setEndPage(index + 1)
             reflowClean(stripper.getText(doc))
         } ?: ""
-        textCache[index] = text
+        textCache.put(index, text)
         return text
     }
 
@@ -552,22 +570,47 @@ class ViewerSession private constructor(
         return sb.toString().trim()
     }
 
-    /** Streams matches page by page; callbacks run on the caller's dispatcher. */
+    /**
+     * Scans pages off the main thread and delivers hits batched per page on the caller's dispatcher
+     * to minimize Compose Snapshot invalidations and keep scrolling smooth.
+     */
+    suspend fun searchBatched(
+        query: String,
+        onHits: suspend (List<SearchHit>) -> Unit,
+        onProgress: suspend (Int, Int) -> Unit
+    ) {
+        val callerDispatcher = currentCoroutineContext()[ContinuationInterceptor] ?: Dispatchers.Main
+        withContext(Dispatchers.Default) {
+            val q = normalizeSearchQuery(query)
+            if (q.isEmpty() || closed) return@withContext
+            val total = pageCount
+            for (i in 0 until total) {
+                currentCoroutineContext().ensureActive()
+                if (closed) return@withContext
+                val words = pageWords(i)
+                val pageHits = if (words != null) findHits(i, words, q) else emptyList()
+                val reportProgress = (i % 4 == 0 || i == total - 1)
+                if (pageHits.isNotEmpty() || reportProgress) {
+                    withContext(callerDispatcher) {
+                        if (pageHits.isNotEmpty()) onHits(pageHits)
+                        if (reportProgress) onProgress(i + 1, total)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Streams matches page by page off the main thread; callbacks run on the caller's dispatcher. */
     suspend fun search(
         query: String,
         onHit: suspend (SearchHit) -> Unit,
         onProgress: suspend (Int, Int) -> Unit
     ) {
-        val q = query.trim().replace(Regex("\\s+"), " ")
-        if (q.isEmpty()) return
-        for (i in 0 until pageCount) {
-            yield()
-            val words = pageWords(i)
-            if (words != null) {
-                for (hit in findHits(i, words, q)) onHit(hit)
-            }
-            if (i % 4 == 0 || i == pageCount - 1) onProgress(i + 1, pageCount)
-        }
+        searchBatched(
+            query = query,
+            onHits = { batch -> for (hit in batch) onHit(hit) },
+            onProgress = onProgress
+        )
     }
 
     // ---------------------------------------------------------------- transitions
@@ -596,6 +639,13 @@ class ViewerSession private constructor(
 
     companion object {
         private const val MAX_RENDER_WIDTH = 3200
+        internal const val LINK_CACHE_LIMIT = 60
+        internal const val WORD_CACHE_LIMIT = 30
+        internal const val TEXT_CACHE_LIMIT = 40
+        private val WHITESPACE_REGEX = Regex("\\s+")
+
+        internal fun normalizeSearchQuery(raw: String): String =
+            raw.trim().replace(WHITESPACE_REGEX, " ")
 
         internal fun secureDelete(file: File, wipe: Boolean) {
             try {

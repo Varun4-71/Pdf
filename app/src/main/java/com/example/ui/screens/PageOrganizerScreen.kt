@@ -48,6 +48,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -77,6 +78,7 @@ import com.example.engine.ImagePdfOptions
 import com.example.engine.PageOps
 import com.example.engine.PdfCreators
 import com.example.engine.PdfEngine
+import com.example.engine.ThumbnailPool
 import com.example.model.FileKind
 import com.example.model.PageSizePreset
 import com.example.model.ProcessState
@@ -194,6 +196,12 @@ fun PageOrganizerScreen(onBack: () -> Unit) {
     var pendingScan by remember { mutableStateOf<File?>(null) }
     val gridState = rememberLazyGridState()
 
+    DisposableEffect(Unit) {
+        onDispose {
+            ThumbnailPool.closeAll()
+        }
+    }
+
     fun snapshot() {
         history.add(pages.toList())
         if (history.size > 30) history.removeAt(0)
@@ -246,6 +254,7 @@ fun PageOrganizerScreen(onBack: () -> Unit) {
                 if (count <= 0) {
                     state = ProcessState.Error("This PDF can't be read. It may be password protected.")
                 } else {
+                    for (old in sources) ThumbnailPool.closeFile(old.file)
                     sources.clear()
                     pages.clear()
                     selected.clear()

@@ -217,14 +217,6 @@ fun PdfPage(
     }
 }
 
-private fun hitsFor(search: SearchState, page: Int): List<SearchHit> {
-    val out = ArrayList<SearchHit>()
-    for (h in search.hits) {
-        if (h.page == page) out.add(h)
-    }
-    return out
-}
-
 /** All pages stacked vertically. Zoom widens every page; the content pans sideways. */
 @Composable
 fun ContinuousView(
@@ -267,7 +259,8 @@ fun ContinuousView(
         val viewportW = maxWidth
         val viewportPx = with(density) { viewportW.toPx() }
         val contentW = viewportW * state.zoom
-        val current = search.hits.getOrNull(search.current)
+        val current = search.currentHit
+        val groupedHits = search.hitsByPage
 
         Box(
             modifier = Modifier
@@ -303,7 +296,11 @@ fun ContinuousView(
                     contentPadding = PaddingValues(top = topPad + 8.dp, bottom = bottomPad + 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(count = session.pageCount, key = { it }) { i ->
+                    items(
+                        count = session.pageCount,
+                        key = { it },
+                        contentType = { "pdf_page" }
+                    ) { i ->
                         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                             PdfPage(
                                 session = session,
@@ -311,8 +308,8 @@ fun ContinuousView(
                                 width = contentW - 16.dp,
                                 rotation = state.rotation,
                                 colorMode = state.colorMode,
-                                hits = hitsFor(search, i),
-                                activeHit = current,
+                                hits = groupedHits[i] ?: emptyList(),
+                                activeHit = if (current?.page == i) current else null,
                                 onLink = onLink
                             )
                         }
@@ -376,7 +373,8 @@ fun PagedView(
     BoxWithConstraints(modifier = modifier.fillMaxSize().clipToBounds()) {
         val viewW = with(density) { maxWidth.toPx() }
         val viewH = with(density) { (maxHeight - topPad - bottomPad).toPx() }
-        val current = search.hits.getOrNull(search.current)
+        val current = search.currentHit
+        val groupedHits = search.hitsByPage
 
         Box(
             modifier = Modifier
@@ -447,8 +445,8 @@ fun PagedView(
                                         width = wDp / perSpread,
                                         rotation = state.rotation,
                                         colorMode = state.colorMode,
-                                        hits = hitsFor(search, pageIndex),
-                                        activeHit = current,
+                                        hits = groupedHits[pageIndex] ?: emptyList(),
+                                        activeHit = if (current?.page == pageIndex) current else null,
                                         onLink = onLink
                                     )
                                 } else {

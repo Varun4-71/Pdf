@@ -1,6 +1,7 @@
 package com.example.ui.viewer
 
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -59,6 +60,15 @@ class SearchState {
     var progress by mutableFloatStateOf(0f)
     var current by mutableIntStateOf(-1)
     val hits = mutableStateListOf<SearchHit>()
+
+    /** Pre-grouped hits per page so page items do not scan all hits on every recomposition. */
+    val hitsByPage: Map<Int, List<SearchHit>> by derivedStateOf {
+        if (hits.isEmpty()) emptyMap() else hits.groupBy { it.page }
+    }
+
+    val currentHit: SearchHit? by derivedStateOf {
+        hits.getOrNull(current)
+    }
 
     fun clearResults() {
         hits.clear()

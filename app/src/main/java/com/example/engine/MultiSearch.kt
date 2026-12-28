@@ -5,7 +5,10 @@ import android.net.Uri
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -22,12 +25,14 @@ sealed class MultiSearchEvent {
 object MultiSearch {
 
     private const val MAX_HITS_PER_FILE = 80
+    private val WHITESPACE_REGEX = Regex("\\s+")
 
     fun searchFiles(context: Context, files: List<Uri>, query: String): Flow<MultiSearchEvent> {
-        val q = query.trim().replace(Regex("\\s+"), " ")
+        val q = query.trim().replace(WHITESPACE_REGEX, " ")
         return flow {
             PdfEngine.initialize(context)
             for ((index, uri) in files.withIndex()) {
+                currentCoroutineContext().ensureActive()
                 val name = PdfEngine.getFileName(context, uri)
                 emit(MultiSearchEvent.FileStarted(index, name))
                 var hits = 0
@@ -41,10 +46,11 @@ object MultiSearch {
                             val stripper = PDFTextStripper()
                             stripper.setSortByPosition(true)
                             for (p in 0 until pages) {
+                                currentCoroutineContext().ensureActive()
                                 if (hits >= MAX_HITS_PER_FILE) break
                                 stripper.setStartPage(p + 1)
                                 stripper.setEndPage(p + 1)
-                                val text = stripper.getText(doc).replace(Regex("\\s+"), " ")
+                                val text = stripper.getText(doc).replace(WHITESPACE_REGEX, " ")
                                 var from = 0
                                 while (from < text.length && hits < MAX_HITS_PER_FILE) {
                                     val at = text.indexOf(q, from, true)
@@ -60,6 +66,8 @@ object MultiSearch {
                         }
                     }
                     emit(MultiSearchEvent.FileDone(index, pages, hits))
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     val message = if (e.javaClass.simpleName.contains("Password")) {
                         "Password protected"

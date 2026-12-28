@@ -257,13 +257,14 @@ private fun ViewerContent(
         if (q.length >= 2) {
             delay(350)
             search.running = true
-            session.search(
+            session.searchBatched(
                 query = q,
-                onHit = { hit ->
-                    search.hits.add(hit)
-                    if (search.hits.size == 1) {
+                onHits = { pageHits ->
+                    val hadAny = search.hits.isNotEmpty()
+                    search.hits.addAll(pageHits)
+                    if (!hadAny && search.hits.isNotEmpty()) {
                         search.current = 0
-                        state.jumpTo = hit.page
+                        state.jumpTo = search.hits[0].page
                     }
                 },
                 onProgress = { done, total ->

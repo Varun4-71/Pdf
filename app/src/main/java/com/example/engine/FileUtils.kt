@@ -58,14 +58,51 @@ object FileUtils {
         return out
     }
 
-    /** Deletes cached work files older than [maxAgeMs]. Called once at app start. */
-    fun pruneCache(context: Context, maxAgeMs: Long) {
+    const val DEFAULT_MAX_CACHE_BYTES = 250L * 1024L * 1024L
+
+    /** Recursively computes the size in bytes of a file or directory. */
+    internal fun directorySize(target: File): Long {
+        if (!target.exists()) return 0L
+        if (target.isFile) return target.length()
+        val children = target.listFiles() ?: return 0L
+        var total = 0L
+        for (child in children) {
+            total += directorySize(child)
+        }
+        return total
+    }
+
+    /**
+     * Deletes cached work files older than [maxAgeMs], and if the cache directory still exceeds
+     * [maxTotalBytes], deletes the oldest remaining entries until under the cap.
+     */
+    fun pruneCache(
+        context: Context,
+        maxAgeMs: Long,
+        maxTotalBytes: Long = DEFAULT_MAX_CACHE_BYTES
+    ) {
         try {
+            val dir = workDir(context)
             val now = System.currentTimeMillis()
-            val children = workDir(context).listFiles() ?: return
+            val children = dir.listFiles() ?: return
+            val survivors = ArrayList<Pair<File, Long>>()
+            var totalBytes = 0L
             for (child in children) {
                 if (now - child.lastModified() > maxAgeMs) {
                     child.deleteRecursively()
+                } else {
+                    val sz = directorySize(child)
+                    survivors.add(child to sz)
+                    totalBytes += sz
+                }
+            }
+            if (maxTotalBytes >= 0L && totalBytes > maxTotalBytes) {
+                survivors.sortBy { it.first.lastModified() }
+                for ((entry, sz) in survivors) {
+                    if (totalBytes <= maxTotalBytes) break
+                    if (entry.deleteRecursively()) {
+                        totalBytes -= sz
+                    }
                 }
             }
         } catch (e: Exception) {
