@@ -2,10 +2,11 @@ package com.example.engine
 
 import android.content.Context
 import android.net.Uri
+import java.security.MessageDigest
 
 data class RecentFile(val uri: String, val name: String, val openedAt: Long)
 
-/** The last few documents opened in the viewer. */
+/** The last few documents opened in the viewer. Excluded from Android backup for privacy. */
 object RecentFiles {
     private const val PREFS = "pdfkit_recent"
     private const val KEY = "items"
@@ -25,10 +26,10 @@ object RecentFiles {
     }
 
     fun add(context: Context, uri: Uri, name: String) {
-        val clean = name.replace('\t', ' ').replace('\n', ' ')
-        val key = uri.toString()
+        val cleanName = name.replace('\t', ' ').replace('\r', ' ').replace('\n', ' ')
+        val key = uri.toString().replace('\t', ' ').replace('\r', ' ').replace('\n', ' ')
         val items = ArrayList<RecentFile>()
-        items.add(RecentFile(key, clean, System.currentTimeMillis()))
+        items.add(RecentFile(key, cleanName, System.currentTimeMillis()))
         for (existing in list(context)) {
             if (existing.uri != key) items.add(existing)
         }
@@ -37,6 +38,10 @@ object RecentFiles {
 
     fun remove(context: Context, uri: String) {
         save(context, list(context).filter { it.uri != uri })
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
     }
 
     private fun save(context: Context, items: List<RecentFile>) {
@@ -48,18 +53,32 @@ object RecentFiles {
     }
 }
 
-/** User bookmarks (page numbers) remembered per document. */
+/** User bookmarks (page numbers) remembered per document. Excluded from Android backup for privacy. */
 object BookmarkStore {
     private const val PREFS = "pdfkit_bookmarks"
 
-    private fun keyFor(docKey: String): String = "b_" + Integer.toHexString(docKey.hashCode())
+    internal fun keyFor(docKey: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(docKey.toByteArray(Charsets.UTF_8))
+        val sb = StringBuilder("b2_")
+        for (i in 0 until 16) {
+            val v = digest[i].toInt() and 0xFF
+            sb.append("0123456789abcdef"[v ushr 4])
+            sb.append("0123456789abcdef"[v and 0x0F])
+        }
+        return sb.toString()
+    }
+
+    private fun legacyKeyFor(docKey: String): String = "b_" + Integer.toHexString(docKey.hashCode())
 
     fun get(context: Context, docKey: String): List<Int> {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(keyFor(docKey), "") ?: ""
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val raw = prefs.getString(keyFor(docKey), null)
+            ?: prefs.getString(legacyKeyFor(docKey), "")
+            ?: ""
         val pages = ArrayList<Int>()
         for (part in raw.split(',')) {
             val n = part.trim().toIntOrNull()
-            if (n != null) pages.add(n)
+            if (n != null && n >= 0) pages.add(n)
         }
         pages.sort()
         return pages
@@ -80,8 +99,21 @@ object BookmarkStore {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(keyFor(docKey), pages.joinToString(","))
+            .remove(legacyKeyFor(docKey))
             .apply()
         return nowOn
+    }
+
+    fun remove(context: Context, docKey: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .remove(keyFor(docKey))
+            .remove(legacyKeyFor(docKey))
+            .apply()
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
     }
 }
 
