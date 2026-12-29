@@ -2,12 +2,22 @@ name: Build APK
 
 on:
   workflow_dispatch:
+    inputs:
+      build_release:
+        description: 'Build signed release APK (requires signing secrets)'
+        required: false
+        type: boolean
+        default: true
   push:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
-  build:
+  build-debug:
+    name: Build Debug APK
     runs-on: ubuntu-latest
 
     steps:
@@ -28,9 +38,116 @@ jobs:
       - name: Build Debug APK
         run: ./gradle-9.3.1/bin/gradle assembleDebug --stacktrace
 
-      - name: Upload APK
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v6
         with:
-          name: PdfKit-debug-apk
+          name: Nexus-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+  build-release:
+    name: Build Signed Release APK
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || inputs.build_release == true
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v5
+
+      - name: Check release signing secrets
+        id: check_secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          missing=""
+          [ -z "$KEYSTORE_BASE64" ] && missing="$missing KEYSTORE_BASE64"
+          [ -z "$KEYSTORE_PASSWORD" ] && missing="$missing KEYSTORE_PASSWORD"
+          [ -z "$KEY_ALIAS" ] && missing="$missing KEY_ALIAS"
+          [ -z "$KEY_PASSWORD" ] && missing="$missing KEY_PASSWORD"
+
+          if [ -n "$missing" ]; then
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "::error::Missing required GitHub Actions secret(s):$missing"
+              exit 1
+            else
+              echo "::warning::Skipping signed release build; missing secret(s):$missing"
+              echo "configured=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Java
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Download Gradle
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: |
+          curl -fL https://services.gradle.org/distributions/gradle-9.3.1-bin.zip -o gradle.zip
+          unzip -q gradle.zip
+
+      - name: Decode temporary release keystore
+        if: steps.check_secrets.outputs.configured == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          KEYSTORE_PATH="${RUNNER_TEMP}/nexus-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+          if [ ! -s "$KEYSTORE_PATH" ]; then
+            echo "::error::Decoded keystore file is empty. Check KEYSTORE_BASE64."
+            rm -f "$KEYSTORE_PATH"
+            exit 1
+          fi
+          chmod 600 "$KEYSTORE_PATH"
+          echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+
+      - name: Build Signed Release APK
+        if: steps.check_secrets.outputs.configured == 'true'
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradle-9.3.1/bin/gradle assembleRelease --stacktrace
+
+      - name: Verify Release APK signature
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: |
+          set -euo pipefail
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "::error::Expected signed release APK not found at $APK_PATH (unsigned APKs are rejected)."
+            exit 1
+          fi
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error::apksigner not found under Android SDK build-tools."
+            exit 1
+          fi
+          VERIFY_OUTPUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")"
+          echo "$VERIFY_OUTPUT"
+          if echo "$VERIFY_OUTPUT" | grep -qi "CN=Android Debug"; then
+            echo "::error::Release APK must not be signed with the Android Debug certificate."
+            exit 1
+          fi
+
+      - name: Upload Release APK
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: Nexus-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+      - name: Clean up temporary release keystore
+        if: always() && steps.check_secrets.outputs.configured == 'true'
+        run: |
+          rm -f "${RUNNER_TEMP}/nexus-release.jks"

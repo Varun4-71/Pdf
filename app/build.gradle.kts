@@ -25,15 +25,24 @@ android {
   }
 
   signingConfigs {
-    // Release signing is only created when a keystore is actually available,
-    // so debug builds (and CI) never fail because of a missing key file.
-    val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
-    if (file(keystorePath).exists()) {
+    // Release signing is only created when a keystore file and all credentials are provided
+    // via environment variables (GitHub Actions Secrets in CI), so debug builds never fail.
+    val keystorePath = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+    val keystorePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+    val releaseKeyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() }
+    val releaseKeyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+    if (
+      keystorePath != null &&
+      file(keystorePath).exists() &&
+      keystorePassword != null &&
+      releaseKeyAlias != null &&
+      releaseKeyPassword != null
+    ) {
       create("release") {
         storeFile = file(keystorePath)
-        storePassword = System.getenv("STORE_PASSWORD")
-        keyAlias = "upload"
-        keyPassword = System.getenv("KEY_PASSWORD")
+        storePassword = keystorePassword
+        keyAlias = releaseKeyAlias
+        keyPassword = releaseKeyPassword
       }
     }
   }
@@ -41,7 +50,9 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
+      isDebuggable = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfigs.findByName("release")?.let { signingConfig = it }
     }

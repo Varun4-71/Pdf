@@ -1,21 +1,26 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Nexus (PDF Toolkit) R8 / ProGuard rules
+# Keep rules are scoped strictly to libraries that use reflection, resource loading,
+# or exception class-name checks (e.g., PdfBox-Android and its crypto providers).
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve line numbers for readable crash stack traces without keeping original filenames
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# PdfBox-Android, FontBox, Harmony & crypto providers (encryption, fonts, PDF parsing/saving)
+# MultiSearch also checks e.javaClass.simpleName.contains("Password") for InvalidPasswordException.
+-keep class com.tom_roush.pdfbox.** { *; }
+-keep class com.tom_roush.fontbox.** { *; }
+-keep class com.tom_roush.harmony.** { *; }
+-dontwarn com.tom_roush.pdfbox.**
+-dontwarn com.tom_roush.fontbox.**
+-dontwarn com.tom_roush.harmony.**
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+-keep class org.bouncycastle.** { *; }
+-keep class org.spongycastle.** { *; }
+-dontwarn org.bouncycastle.**
+-dontwarn org.spongycastle.**
+
+# Suppress benign warnings from optional desktop Java / AWT references in transitive jars
+-dontwarn java.awt.**
+-dontwarn javax.imageio.**
+-dontwarn org.apache.commons.logging.**
