@@ -27,10 +27,11 @@ android {
   signingConfigs {
     // Release signing is only created when a keystore file and all credentials are provided
     // via environment variables (GitHub Actions Secrets in CI), so debug builds never fail.
-    val keystorePath = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
-    val keystorePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
-    val releaseKeyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() }
-    val releaseKeyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+    // Trim accidental leading/trailing whitespace or newlines without altering internal characters.
+    val keystorePath = System.getenv("KEYSTORE_PATH")?.trim()?.takeIf { it.isNotEmpty() }
+    val keystorePassword = System.getenv("KEYSTORE_PASSWORD")?.trim()?.takeIf { it.isNotEmpty() }
+    val releaseKeyAlias = System.getenv("KEY_ALIAS")?.trim()?.takeIf { it.isNotEmpty() }
+    val releaseKeyPassword = System.getenv("KEY_PASSWORD")?.trim()?.takeIf { it.isNotEmpty() }
     if (
       keystorePath != null &&
       file(keystorePath).exists() &&
@@ -39,6 +40,7 @@ android {
       releaseKeyPassword != null
     ) {
       create("release") {
+        storeType = "PKCS12"
         storeFile = file(keystorePath)
         storePassword = keystorePassword
         keyAlias = releaseKeyAlias

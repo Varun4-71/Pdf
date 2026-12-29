@@ -87,12 +87,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Download Gradle
-        if: steps.check_secrets.outputs.configured == 'true'
-        run: |
-          curl -fL https://services.gradle.org/distributions/gradle-9.3.1-bin.zip -o gradle.zip
-          unzip -q gradle.zip
-
       - name: Decode temporary release keystore
         if: steps.check_secrets.outputs.configured == 'true'
         env:
@@ -108,6 +102,170 @@ jobs:
           fi
           chmod 600 "$KEYSTORE_PATH"
           echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+
+      - name: Validate decoded release keystore
+        if: steps.check_secrets.outputs.configured == 'true'
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          VERIFIER="${RUNNER_TEMP}/VerifyKeystore.java"
+          trap 'rm -f "$VERIFIER"' EXIT
+          cat <<'EOF' > "$VERIFIER"
+          import java.io.File;
+          import java.io.FileInputStream;
+          import java.io.IOException;
+          import java.security.KeyStore;
+          import java.security.UnrecoverableEntryException;
+          import java.util.Objects;
+
+          public class VerifyKeystore {
+            private static String trimLikeKotlin(String value) {
+              if (value == null) return "";
+              int start = 0;
+              int end = value.length();
+              while (start < end && isKotlinWhitespace(value.charAt(start))) start++;
+              while (end > start && isKotlinWhitespace(value.charAt(end - 1))) end--;
+              return value.substring(start, end);
+            }
+
+            private static boolean isKotlinWhitespace(char c) {
+              return Character.isWhitespace(c) || Character.isSpaceChar(c);
+            }
+
+            private static void checkNotice(String name, String raw, String trimmed) {
+              if (!Objects.equals(raw, trimmed)) {
+                System.out.println("::notice::Trimmed leading/trailing whitespace or newline from " + name + " (value hidden).");
+              }
+            }
+
+            private static void fail(String message) {
+              System.out.println("::error::" + message);
+              System.exit(1);
+            }
+
+            public static void main(String[] args) {
+              String path = trimLikeKotlin(System.getenv("KEYSTORE_PATH"));
+              String rawStorePass = System.getenv("KEYSTORE_PASSWORD");
+              String rawAlias = System.getenv("KEY_ALIAS");
+              String rawKeyPass = System.getenv("KEY_PASSWORD");
+
+              String storePass = trimLikeKotlin(rawStorePass);
+              String alias = trimLikeKotlin(rawAlias);
+              String keyPass = trimLikeKotlin(rawKeyPass);
+
+              if (path.isEmpty() || !new File(path).isFile()) {
+                fail("Decoded keystore file is missing at KEYSTORE_PATH.");
+              }
+              if (storePass.isEmpty()) {
+                fail("KEYSTORE_PASSWORD is empty or whitespace-only.");
+              }
+              if (alias.isEmpty()) {
+                fail("KEY_ALIAS is empty or whitespace-only.");
+              }
+              if (keyPass.isEmpty()) {
+                fail("KEY_PASSWORD is empty or whitespace-only.");
+              }
+
+              checkNotice("KEYSTORE_PASSWORD", rawStorePass, storePass);
+              checkNotice("KEY_ALIAS", rawAlias, alias);
+              checkNotice("KEY_PASSWORD", rawKeyPass, keyPass);
+
+              KeyStore ks;
+              try {
+                ks = KeyStore.getInstance("PKCS12");
+              } catch (Exception e) {
+                fail("PKCS12 KeyStore provider is unavailable on this runner (" + e.getClass().getSimpleName() + ").");
+                return;
+              }
+
+              try (FileInputStream fis = new FileInputStream(path)) {
+                ks.load(fis, storePass.toCharArray());
+              } catch (IOException e) {
+                boolean rawOpens = false;
+                if (!Objects.equals(rawStorePass, storePass) && rawStorePass != null) {
+                  try (FileInputStream fis2 = new FileInputStream(path)) {
+                    ks.load(fis2, rawStorePass.toCharArray());
+                    rawOpens = true;
+                  } catch (Exception ignored) { }
+                }
+                if (rawOpens) {
+                  fail("Raw KEYSTORE_PASSWORD opened the keystore, but trimming outer whitespace broke it. Verify legitimate leading/trailing spaces in KEYSTORE_PASSWORD.");
+                }
+                String msg = e.getMessage() == null ? "" : e.getMessage().toLowerCase();
+                if (msg.contains("password was incorrect") || msg.contains("mac verify failed")) {
+                  fail("KEYSTORE_PASSWORD is incorrect for the decoded PKCS12 keystore. Verify the KEYSTORE_PASSWORD GitHub secret.");
+                }
+                fail("Decoded keystore could not be loaded as PKCS12 (" + e.getClass().getSimpleName() + "). Check that KEYSTORE_BASE64 matches the original keystore file.");
+              } catch (Exception e) {
+                fail("Decoded keystore could not be opened as PKCS12 (" + e.getClass().getSimpleName() + ").");
+              }
+
+              boolean containsAlias;
+              try {
+                containsAlias = ks.containsAlias(alias);
+              } catch (Exception e) {
+                fail("Failed to query keystore aliases (" + e.getClass().getSimpleName() + ").");
+                return;
+              }
+              if (!containsAlias) {
+                int count = 0;
+                try { count = ks.size(); } catch (Exception ignored) { }
+                fail("KEY_ALIAS was not found in the decoded PKCS12 keystore (keystore contains " + count + " entry/entries). Verify the KEY_ALIAS GitHub secret.");
+              }
+
+              try {
+                if (!ks.isKeyEntry(alias)) {
+                  fail("KEY_ALIAS exists in the keystore, but is not a PrivateKeyEntry.");
+                }
+              } catch (Exception e) {
+                fail("Failed to inspect entry type for KEY_ALIAS (" + e.getClass().getSimpleName() + ").");
+              }
+
+              try {
+                KeyStore.Entry entry = ks.getEntry(alias, new KeyStore.PasswordProtection(keyPass.toCharArray()));
+                if (!(entry instanceof KeyStore.PrivateKeyEntry)) {
+                  fail("KEY_ALIAS did not resolve to a PrivateKeyEntry.");
+                }
+              } catch (UnrecoverableEntryException e) {
+                boolean storePassUnlocksKey = false;
+                if (!storePass.equals(keyPass)) {
+                  try {
+                    KeyStore.Entry alt = ks.getEntry(alias, new KeyStore.PasswordProtection(storePass.toCharArray()));
+                    storePassUnlocksKey = alt instanceof KeyStore.PrivateKeyEntry;
+                  } catch (Exception ignored) { }
+                }
+                boolean rawUnlocksKey = false;
+                if (!Objects.equals(rawKeyPass, keyPass) && rawKeyPass != null) {
+                  try {
+                    KeyStore.Entry rawAlt = ks.getEntry(alias, new KeyStore.PasswordProtection(rawKeyPass.toCharArray()));
+                    rawUnlocksKey = rawAlt instanceof KeyStore.PrivateKeyEntry;
+                  } catch (Exception ignored) { }
+                }
+                if (rawUnlocksKey) {
+                  fail("Raw KEY_PASSWORD unlocked the private key, but trimming outer whitespace broke it. Verify legitimate leading/trailing spaces in KEY_PASSWORD.");
+                } else if (storePassUnlocksKey) {
+                  fail("KEY_PASSWORD failed to unlock the private key, even though KEYSTORE_PASSWORD unlocked it. Update the KEY_PASSWORD GitHub secret to match the key password.");
+                } else {
+                  fail("KEY_PASSWORD could not decrypt the private key for KEY_ALIAS. Verify the KEY_PASSWORD GitHub secret.");
+                }
+              } catch (Exception e) {
+                fail("Failed to read private key for KEY_ALIAS (" + e.getClass().getSimpleName() + ").");
+              }
+
+              System.out.println("Keystore validation passed: PKCS12 format valid, KEY_ALIAS found as PrivateKeyEntry, and private key unlocked.");
+            }
+          }
+          EOF
+          java "$VERIFIER"
+
+      - name: Download Gradle
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: |
+          curl -fL https://services.gradle.org/distributions/gradle-9.3.1-bin.zip -o gradle.zip
+          unzip -q gradle.zip
 
       - name: Build Signed Release APK
         if: steps.check_secrets.outputs.configured == 'true'
@@ -150,4 +308,4 @@ jobs:
       - name: Clean up temporary release keystore
         if: always() && steps.check_secrets.outputs.configured == 'true'
         run: |
-          rm -f "${RUNNER_TEMP}/nexus-release.jks"
+          rm -f "${RUNNER_TEMP}/nexus-release.jks" "${RUNNER_TEMP}/VerifyKeystore.java"
