@@ -1,14 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-   Allow backing up only non-sensitive UI theme preferences (API 24-30).
-   Document history, bookmarks, URIs, databases, and app files are excluded for privacy.
+   Allowlist for Auto Backup (API 24-30):
+   Only non-sensitive UI theme preferences (pdfkit_theme.xml) are backed up.
+   Because an <include> rule is specified, Android automatically excludes all other
+   shared preferences (including pdfkit_recent.xml and pdfkit_bookmarks.xml),
+   as well as files, databases, external storage, and root data.
 -->
 <full-backup-content>
     <include domain="sharedpref" path="pdfkit_theme.xml" />
-    <exclude domain="sharedpref" path="pdfkit_recent.xml" />
-    <exclude domain="sharedpref" path="pdfkit_bookmarks.xml" />
-    <exclude domain="file" path="." />
-    <exclude domain="database" path="." />
-    <exclude domain="external" path="." />
-    <exclude domain="root" path="." />
 </full-backup-content>

@@ -1,25 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-   Allow backing up and transferring only non-sensitive UI theme preferences (API 31+).
-   Document history, bookmarks, URIs, databases, and app files are excluded for privacy.
+   Allowlist for Cloud Backup and Device Transfer (API 31+):
+   Only non-sensitive UI theme preferences (pdfkit_theme.xml) are included.
+   Because <include> rules are specified, Android automatically excludes all other
+   shared preferences (including pdfkit_recent.xml and pdfkit_bookmarks.xml),
+   as well as files, databases, external storage, and root data.
 -->
 <data-extraction-rules>
     <cloud-backup disableIfNoEncryptionCapabilities="true">
         <include domain="sharedpref" path="pdfkit_theme.xml" />
-        <exclude domain="sharedpref" path="pdfkit_recent.xml" />
-        <exclude domain="sharedpref" path="pdfkit_bookmarks.xml" />
-        <exclude domain="file" path="." />
-        <exclude domain="database" path="." />
-        <exclude domain="external" path="." />
-        <exclude domain="root" path="." />
     </cloud-backup>
     <device-transfer>
         <include domain="sharedpref" path="pdfkit_theme.xml" />
-        <exclude domain="sharedpref" path="pdfkit_recent.xml" />
-        <exclude domain="sharedpref" path="pdfkit_bookmarks.xml" />
-        <exclude domain="file" path="." />
-        <exclude domain="database" path="." />
-        <exclude domain="external" path="." />
-        <exclude domain="root" path="." />
     </device-transfer>
 </data-extraction-rules>

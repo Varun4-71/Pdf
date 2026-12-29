@@ -85,21 +85,24 @@ class Phase4PrivacyTest {
     @Test
     fun backupAndFileProviderXmls_excludeSensitiveDataAndRestrictCachePath() {
         val resXmlDir = File("src/main/res/xml")
-        val backupXml = File(resXmlDir, "backup_rules.xml").readText()
-        val extractionXml = File(resXmlDir, "data_extraction_rules.xml").readText()
-        val filePathsXml = File(resXmlDir, "file_paths.xml").readText()
+        val commentRegex = Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL)
+        val backupXml = File(resXmlDir, "backup_rules.xml").readText().replace(commentRegex, "")
+        val extractionXml = File(resXmlDir, "data_extraction_rules.xml").readText().replace(commentRegex, "")
+        val filePathsXml = File(resXmlDir, "file_paths.xml").readText().replace(commentRegex, "")
 
+        // Strict allowlist: only pdfkit_theme.xml is included; all other prefs/files/dbs are excluded by default
         assertTrue(backupXml.contains("""<include domain="sharedpref" path="pdfkit_theme.xml""""))
-        assertTrue(backupXml.contains("""<exclude domain="sharedpref" path="pdfkit_recent.xml""""))
-        assertTrue(backupXml.contains("""<exclude domain="sharedpref" path="pdfkit_bookmarks.xml""""))
-        assertTrue(backupXml.contains("""<exclude domain="file" path=".""""))
-        assertTrue(backupXml.contains("""<exclude domain="database" path=".""""))
+        assertFalse(backupXml.contains("<exclude"))
+        assertFalse(backupXml.contains("""path=".""""))
+        assertEquals(1, Regex("<include\\b").findAll(backupXml).count())
 
         assertTrue(extractionXml.contains("""disableIfNoEncryptionCapabilities="true""""))
         assertTrue(extractionXml.contains("<cloud-backup"))
         assertTrue(extractionXml.contains("<device-transfer>"))
-        assertTrue(extractionXml.contains("""<exclude domain="sharedpref" path="pdfkit_recent.xml""""))
-        assertTrue(extractionXml.contains("""<exclude domain="sharedpref" path="pdfkit_bookmarks.xml""""))
+        assertFalse(extractionXml.contains("<exclude"))
+        assertFalse(extractionXml.contains("""path=".""""))
+        assertEquals(2, Regex("""<include domain="sharedpref" path="pdfkit_theme\.xml"""").findAll(extractionXml).count())
+        assertEquals(2, Regex("<include\\b").findAll(extractionXml).count())
 
         assertTrue(filePathsXml.contains("""path="pdf_toolkit/""""))
         assertFalse(filePathsXml.contains("""path=".""""))
