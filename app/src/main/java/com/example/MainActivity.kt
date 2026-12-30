@@ -12,11 +12,14 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,8 +36,11 @@ import com.example.engine.FileUtils
 import com.example.engine.PdfEngine
 import com.example.engine.ThemeStore
 import com.example.engine.ThumbnailPool
+import com.example.engine.ToolSessionStore
 import com.example.engine.ViewerLaunch
+import com.example.ui.components.LocalOpenInViewer
 import com.example.ui.components.ThumbCache
+import com.example.ui.components.rememberReducedMotion
 import com.example.model.PdfTool
 import com.example.ui.screens.BatchScreen
 import com.example.ui.screens.BlankPdfScreen
@@ -66,12 +72,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
         )
 
         // Initialize embedded PDFBox runtime and persisted theme preferences
         ThemeStore.init(this)
+        ToolSessionStore.init(this)
         PdfEngine.initialize(this)
         lifecycleScope.launch(Dispatchers.IO) {
             FileUtils.pruneCache(applicationContext, 12L * 60L * 60L * 1000L)
@@ -110,32 +117,47 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    NavHost(
-                        navController = navController,
-                        startDestination = "home",
+                    val reducedMotion = rememberReducedMotion()
+                    CompositionLocalProvider(
+                        LocalOpenInViewer provides { uri ->
+                            ViewerLaunch.open(uri)
+                            navController.navigate("viewer")
+                        }
+                    ) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = "home",
                         enterTransition = {
-                            slideIntoContainer(
-                                AnimatedContentTransitionScope.SlideDirection.Start,
-                                animationSpec = tween(280)
-                            ) + fadeIn(animationSpec = tween(280))
+                            if (reducedMotion) EnterTransition.None else {
+                                slideIntoContainer(
+                                    AnimatedContentTransitionScope.SlideDirection.Start,
+                                    animationSpec = tween(260)
+                                ) + fadeIn(animationSpec = tween(260))
+                            }
                         },
                         exitTransition = {
-                            slideOutOfContainer(
-                                AnimatedContentTransitionScope.SlideDirection.Start,
-                                animationSpec = tween(280)
-                            ) + fadeOut(animationSpec = tween(280))
+                            if (reducedMotion) ExitTransition.None else {
+                                slideOutOfContainer(
+                                    AnimatedContentTransitionScope.SlideDirection.Start,
+                                    animationSpec = tween(260)
+                                ) + fadeOut(animationSpec = tween(260))
+                            }
                         },
                         popEnterTransition = {
-                            slideIntoContainer(
-                                AnimatedContentTransitionScope.SlideDirection.End,
-                                animationSpec = tween(280)
-                            ) + fadeIn(animationSpec = tween(280))
+                            if (reducedMotion) EnterTransition.None else {
+                                slideIntoContainer(
+                                    AnimatedContentTransitionScope.SlideDirection.End,
+                                    animationSpec = tween(260)
+                                ) + fadeIn(animationSpec = tween(260))
+                            }
                         },
                         popExitTransition = {
-                            slideOutOfContainer(
-                                AnimatedContentTransitionScope.SlideDirection.End,
-                                animationSpec = tween(280)
-                            ) + fadeOut(animationSpec = tween(280))
+                            if (reducedMotion) ExitTransition.None else {
+                                slideOutOfContainer(
+                                    AnimatedContentTransitionScope.SlideDirection.End,
+                                    animationSpec = tween(260)
+                                ) + fadeOut(animationSpec = tween(260))
+                            }
                         }
                     ) {
                         composable("home") {
@@ -220,8 +242,9 @@ class MainActivity : ComponentActivity() {
                             OrganizeScreen(onNavigateBack = { navController.popBackStack() })
                         }
 
-                        composable(PdfTool.ADD_PAGE_NUMBERS.id) {
-                            PageNumbersScreen(onNavigateBack = { navController.popBackStack() })
+                            composable(PdfTool.ADD_PAGE_NUMBERS.id) {
+                                PageNumbersScreen(onNavigateBack = { navController.popBackStack() })
+                            }
                         }
                     }
                 }
@@ -237,6 +260,11 @@ class MainActivity : ComponentActivity() {
         } else if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             ThumbCache.trim(severe = false)
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        ToolSessionStore.saveNow(this)
     }
 
     override fun onLowMemory() {

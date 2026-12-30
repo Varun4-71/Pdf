@@ -7,6 +7,12 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +39,8 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.UploadFile
@@ -59,9 +67,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,10 +81,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import com.example.R
 import com.example.engine.FileUtils
 import com.example.engine.FolderSaver
 import com.example.engine.OutputFile
 import com.example.engine.PdfEngine
+import com.example.model.OperationKind
 import com.example.model.ProcessState
 import com.example.model.SelectedFile
 import com.example.ui.theme.AppBackground
@@ -83,6 +96,8 @@ import com.example.ui.theme.GlassCard
 import com.example.ui.theme.InkMuted
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
+import com.example.ui.theme.NexusRadii
+import com.example.ui.theme.OnPrimary
 import com.example.ui.theme.PdfRed
 import com.example.ui.theme.PdfRedSoft
 import com.example.ui.theme.PrimaryBlue
@@ -128,7 +143,7 @@ fun GlassTopBar(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back",
+                                contentDescription = stringResource(R.string.action_back),
                                 tint = InkPrimary
                             )
                         }
@@ -191,7 +206,7 @@ fun FilePickerCard(
         onClick = if (selectedFile == null) onPickFile else null,
         backgroundColor = SurfaceWhite,
         borderColor = if (selectedFile != null) PrimaryBlue.copy(alpha = 0.35f) else BorderSubtle,
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(NexusRadii.Card)
     ) {
         Row(
             modifier = Modifier
@@ -277,7 +292,7 @@ fun FilePickerCard(
                         .padding(horizontal = 12.dp, vertical = 7.dp)
                 ) {
                     Text(
-                        text = "Choose",
+                        text = stringResource(R.string.action_choose),
                         style = MaterialTheme.typography.labelMedium.copy(
                             color = PrimaryBlue,
                             fontWeight = FontWeight.SemiBold
@@ -291,15 +306,30 @@ fun FilePickerCard(
 
 @Composable
 fun ProcessingCard(
-    progress: Float,
+    progress: Float?,
     message: String,
+    kind: OperationKind = OperationKind.PAGE_OPS,
     modifier: Modifier = Modifier
 ) {
+    val reducedMotion = rememberReducedMotion()
+    val safeProgress = progress?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = safeProgress ?: 0f,
+        animationSpec = if (reducedMotion) {
+            spring(stiffness = Spring.StiffnessHigh)
+        } else {
+            spring(stiffness = Spring.StiffnessLow, dampingRatio = Spring.DampingRatioNoBouncy)
+        },
+        label = "processing_progress"
+    )
+
     GlassCard(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("processing_card"),
         backgroundColor = SurfaceWhite,
         borderColor = BorderSubtle,
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(NexusRadii.Card)
     ) {
         Column(
             modifier = Modifier
@@ -307,24 +337,44 @@ fun ProcessingCard(
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            CircularProgressIndicator(
-                progress = { progress },
-                modifier = Modifier.size(52.dp),
-                color = PrimaryBlue,
-                trackColor = SurfaceSubtle,
-                strokeWidth = 4.dp,
-                strokeCap = StrokeCap.Round
+            DocumentProcessAnimation(
+                kind = kind,
+                size = 76.dp,
+                reducedMotion = reducedMotion
             )
 
             Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = "${(progress * 100).toInt()}%",
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = InkPrimary
+                text = kind.label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    color = PrimaryBlue,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.2.sp
                 )
             )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            if (safeProgress != null) {
+                Text(
+                    text = "${(safeProgress * 100).toInt()}%",
+                    modifier = Modifier.testTag("processing_percent_label"),
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = InkPrimary
+                    )
+                )
+            } else {
+                Text(
+                    text = stringResource(R.string.process_working),
+                    modifier = Modifier.testTag("processing_indeterminate_label"),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = InkPrimary
+                    )
+                )
+            }
 
             Spacer(modifier = Modifier.height(4.dp))
 
@@ -334,21 +384,34 @@ fun ProcessingCard(
                     color = InkSecondary,
                     textAlign = TextAlign.Center
                 ),
-                maxLines = 2
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp)),
-                color = PrimaryBlue,
-                trackColor = SurfaceSubtle,
-                strokeCap = StrokeCap.Round
-            )
+            if (safeProgress != null) {
+                LinearProgressIndicator(
+                    progress = { animatedProgress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = PrimaryBlue,
+                    trackColor = SurfaceSubtle,
+                    strokeCap = StrokeCap.Round
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = PrimaryBlue,
+                    trackColor = SurfaceSubtle,
+                    strokeCap = StrokeCap.Round
+                )
+            }
         }
     }
 }
@@ -360,21 +423,35 @@ fun SuccessCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val openInViewer = LocalOpenInViewer.current
+    val haptic = LocalHapticFeedback.current
+    val reducedMotion = rememberReducedMotion()
     val coroutineScope = rememberCoroutineScope()
     var showPreview by remember { mutableStateOf(false) }
     var saveStatusMessage by remember { mutableStateOf<String?>(null) }
     var saveIsError by remember { mutableStateOf(false) }
+    var savedUri by remember(state.outputFile.absolutePath) { mutableStateOf<Uri?>(null) }
+    var savedTreeUri by remember(state.outputFile.absolutePath) { mutableStateOf<Uri?>(null) }
+    var badgeVisible by remember(state.outputFile.absolutePath) { mutableStateOf(reducedMotion) }
 
-    val displayName = state.outputName.ifBlank { state.outputFile.name }
-    val outputExt = FileUtils.extensionOf(displayName)
-    val saveMimeType = when (outputExt) {
-        "zip" -> "application/zip"
-        "png" -> "image/png"
-        "jpg", "jpeg" -> "image/jpeg"
-        else -> "application/pdf"
+    LaunchedEffect(state.outputFile.absolutePath, reducedMotion) {
+        badgeVisible = true
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
+
+    val displayName = OutputMetadataFormatter.safeFileName(state.outputName, state.outputFile)
+    val outputExt = FileUtils.extensionOf(displayName)
+    val saveMimeType = outputMimeTypeOf(displayName)
     val hasMultipleImages = state.isImageCollection && state.imageFiles.size > 1
     val isSingleImage = state.isImageCollection && state.imageFiles.size == 1
+    val isPdfOutput = !state.isImageCollection && outputExt == "pdf"
+    val metadataSummary = OutputMetadataFormatter.summaryForSingle(
+        outputFile = state.outputFile,
+        isImageCollection = state.isImageCollection,
+        imageFiles = state.imageFiles,
+        pageCount = state.pageCount
+    )
+    val unsavedLocateHint = stringResource(R.string.process_locate_unsaved_hint)
 
     val saveFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument(saveMimeType)
@@ -383,6 +460,7 @@ fun SuccessCard(
             coroutineScope.launch {
                 try {
                     PdfEngine.saveFileToDestination(context, state.outputFile, destinationUri)
+                    savedUri = destinationUri
                     saveIsError = false
                     saveStatusMessage = if (outputExt == "zip") {
                         "Saved ZIP archive with ${state.imageFiles.size} images."
@@ -405,6 +483,7 @@ fun SuccessCard(
                 try {
                     val outputs = state.imageFiles.map { OutputFile(it, it.name) }
                     val savedCount = FolderSaver.saveAll(context, treeUri, outputs)
+                    if (savedCount > 0) savedTreeUri = treeUri
                     saveIsError = savedCount == 0
                     saveStatusMessage = if (savedCount == outputs.size) {
                         "Saved all $savedCount images to your selected folder."
@@ -419,11 +498,53 @@ fun SuccessCard(
         }
     }
 
+    val openAction: () -> Unit = {
+        val targetFile = if (isSingleImage) state.imageFiles.first() else state.outputFile
+        val targetMime = if (isSingleImage) imageMimeType(listOf(targetFile)) else saveMimeType
+        val error = openOutputInViewerOrExternal(
+            context = context,
+            file = targetFile,
+            mimeType = targetMime,
+            openInNexusViewer = if (isPdfOutput) openInViewer else null
+        )
+        if (error != null) {
+            saveIsError = true
+            saveStatusMessage = error
+        }
+    }
+
+    val locateAction: () -> Unit = {
+        val targetUri = savedTreeUri ?: savedUri
+        if (targetUri != null) {
+            val notice = locateSavedLocation(context, targetUri)
+            if (notice != null) {
+                saveIsError = false
+                saveStatusMessage = notice
+            }
+        } else {
+            saveIsError = false
+            saveStatusMessage = unsavedLocateHint
+            if (hasMultipleImages) {
+                saveFolderLauncher.launch(null)
+            } else {
+                saveFileLauncher.launch(displayName)
+            }
+        }
+    }
+
+    val saveLabel = when {
+        outputExt == "zip" -> stringResource(R.string.process_save_zip)
+        isSingleImage -> stringResource(R.string.process_save_image)
+        else -> stringResource(R.string.process_save_file)
+    }
+
     GlassCard(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("success_card"),
         backgroundColor = SurfaceWhite,
         borderColor = SuccessGreen.copy(alpha = 0.35f),
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(NexusRadii.Card)
     ) {
         Column(
             modifier = Modifier
@@ -431,25 +552,40 @@ fun SuccessCard(
                 .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(SuccessSoft),
-                contentAlignment = Alignment.Center
+            AnimatedVisibility(
+                visible = badgeVisible,
+                enter = if (reducedMotion) {
+                    fadeIn()
+                } else {
+                    scaleIn(
+                        initialScale = 0.72f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ) + fadeIn()
+                }
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = "Success",
-                    tint = SuccessGreen,
-                    modifier = Modifier.size(32.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(SuccessSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = "Success",
+                        tint = SuccessGreen,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = "Ready to save",
+                text = stringResource(R.string.process_ready_to_save),
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontWeight = FontWeight.Bold,
                     color = InkPrimary
@@ -459,12 +595,47 @@ fun SuccessCard(
             Spacer(modifier = Modifier.height(4.dp))
 
             Text(
-                text = state.details,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    color = InkSecondary,
-                    textAlign = TextAlign.Center
-                )
+                text = displayName,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.Medium,
+                    color = InkPrimary
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(SurfaceSubtle)
+                    .border(1.dp, BorderSubtle, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = metadataSummary,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        color = InkSecondary,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (state.details.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = state.details,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = InkMuted,
+                        textAlign = TextAlign.Center
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
             if (saveStatusMessage != null) {
                 Spacer(modifier = Modifier.height(10.dp))
@@ -478,36 +649,14 @@ fun SuccessCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
+            // Primary row: Open (or Save Folder) + Save
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (!state.isImageCollection) {
-                    GlassButton(
-                        onClick = { showPreview = true },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("preview_result_button"),
-                        isPrimary = false
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.Visibility,
-                                contentDescription = "Preview",
-                                tint = InkPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                "Preview",
-                                color = InkPrimary,
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-                    }
-                } else if (hasMultipleImages) {
+                if (hasMultipleImages) {
                     GlassButton(
                         onClick = { saveFolderLauncher.launch(null) },
                         modifier = Modifier
@@ -518,24 +667,45 @@ fun SuccessCard(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Rounded.FolderOpen,
-                                contentDescription = "Save to folder",
+                                contentDescription = stringResource(R.string.process_save_folder),
                                 tint = InkPrimary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                "Save Folder",
+                                text = stringResource(R.string.process_save_folder),
                                 color = InkPrimary,
-                                style = MaterialTheme.typography.labelLarge
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                }
-
-                val saveLabel = when {
-                    outputExt == "zip" -> "Save ZIP"
-                    isSingleImage -> "Save Image"
-                    else -> "Save File"
+                } else {
+                    GlassButton(
+                        onClick = openAction,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("open_result_button"),
+                        isPrimary = false
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.OpenInNew,
+                                contentDescription = stringResource(R.string.process_open_desc),
+                                tint = InkPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.action_open),
+                                color = InkPrimary,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
 
                 GlassButton(
@@ -549,14 +719,16 @@ fun SuccessCard(
                         Icon(
                             imageVector = Icons.Rounded.Download,
                             contentDescription = saveLabel,
-                            tint = com.example.ui.theme.OnPrimary,
+                            tint = OnPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            saveLabel,
-                            color = com.example.ui.theme.OnPrimary,
-                            style = MaterialTheme.typography.labelLarge
+                            text = saveLabel,
+                            color = OnPrimary,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -564,6 +736,7 @@ fun SuccessCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            // Secondary row: Share + Locate
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -576,7 +749,7 @@ fun SuccessCard(
                                 val img = state.imageFiles.first()
                                 shareSingleFile(context, img, imageMimeType(listOf(img)))
                             }
-                            else -> shareSingleFile(context, state.outputFile, "application/pdf")
+                            else -> shareSingleFile(context, state.outputFile, saveMimeType)
                         }
                     },
                     modifier = Modifier
@@ -593,10 +766,72 @@ fun SuccessCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            if (hasMultipleImages) "Share All (${state.imageFiles.size})" else "Share",
+                            text = if (hasMultipleImages) "Share (${state.imageFiles.size})" else "Share",
                             color = InkSecondary,
-                            style = MaterialTheme.typography.labelLarge
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                    }
+                }
+
+                GlassButton(
+                    onClick = locateAction,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("locate_result_button"),
+                    isPrimary = false
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.MyLocation,
+                            contentDescription = stringResource(R.string.process_locate_desc),
+                            tint = InkSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.process_locate),
+                            color = InkSecondary,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Utility row: Preview (for single PDFs) + New task
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (isPdfOutput) {
+                    GlassButton(
+                        onClick = { showPreview = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("preview_result_button"),
+                        isPrimary = false
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.Visibility,
+                                contentDescription = stringResource(R.string.process_preview),
+                                tint = InkSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.process_preview),
+                                color = InkSecondary,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 
@@ -606,9 +841,11 @@ fun SuccessCard(
                     isPrimary = false
                 ) {
                     Text(
-                        "New task",
+                        text = stringResource(R.string.process_new_task),
                         color = InkSecondary,
-                        style = MaterialTheme.typography.labelLarge
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

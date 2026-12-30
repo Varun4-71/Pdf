@@ -39,12 +39,18 @@ data class AppPalette(
     val inkPrimary: Color,
     val inkSecondary: Color,
     val inkMuted: Color,
-    val glassSurfaceDark: Color
+    val glassSurfaceDark: Color,
+    val brandHighlight: Color = Color(0xFFCEF988),
+    val brandDeep: Color = Color(0xFF09250A)
 )
 
 fun buildPalette(preset: AppThemePreset, isDark: Boolean): AppPalette {
     return if (!isDark) {
         val (bg, surface, subtle, elevated, border, borderStrong) = when (preset) {
+            AppThemePreset.NEXUS -> SurfaceTokens(
+                Color(0xFFF4F7F0), Color(0xFFFFFFFF), Color(0xFFEAEFE3),
+                Color(0xFFFAFBF7), Color(0xFFD6DFCC), Color(0xFFB4C1A6)
+            )
             AppThemePreset.COBALT -> SurfaceTokens(
                 Color(0xFFF7F8FA), Color(0xFFFFFFFF), Color(0xFFF1F5F9),
                 Color(0xFFFAFBFD), Color(0xFFE5E9F0), Color(0xFFCBD5E1)
@@ -71,6 +77,7 @@ fun buildPalette(preset: AppThemePreset, isDark: Boolean): AppPalette {
             )
         }
         val (primary, primaryDark, primarySoft, onPrimary) = when (preset) {
+            AppThemePreset.NEXUS -> PrimaryTokens(Color(0xFF09250A), Color(0xFF051806), Color(0xFFE9F8CE), Color(0xFFCEF988))
             AppThemePreset.COBALT -> PrimaryTokens(Color(0xFF2563EB), Color(0xFF1D4ED8), Color(0xFFEFF6FF), Color.White)
             AppThemePreset.EMERALD -> PrimaryTokens(Color(0xFF059669), Color(0xFF047857), Color(0xFFECFDF5), Color.White)
             AppThemePreset.INDIGO -> PrimaryTokens(Color(0xFF4F46E5), Color(0xFF4338CA), Color(0xFFEEF2FF), Color.White)
@@ -96,8 +103,8 @@ fun buildPalette(preset: AppThemePreset, isDark: Boolean): AppPalette {
             indigoSoft = Color(0xFFEEF2FF),
             violetAccent = Color(0xFF7C3AED),
             violetSoft = Color(0xFFF5F3FF),
-            successGreen = Color(0xFF059669),
-            successSoft = Color(0xFFECFDF5),
+            successGreen = if (preset == AppThemePreset.NEXUS) Color(0xFF1F6F3D) else Color(0xFF059669),
+            successSoft = if (preset == AppThemePreset.NEXUS) Color(0xFFE8F5EC) else Color(0xFFECFDF5),
             warningAmber = Color(0xFFD97706),
             warningSoft = Color(0xFFFFFBEB),
             dangerRed = Color(0xFFDC2626),
@@ -106,13 +113,17 @@ fun buildPalette(preset: AppThemePreset, isDark: Boolean): AppPalette {
             tealSoft = Color(0xFFF0FDFA),
             slateAccent = Color(0xFF334155),
             slateSoft = Color(0xFFF1F5F9),
-            inkPrimary = Color(0xFF0F172A),
-            inkSecondary = Color(0xFF475569),
-            inkMuted = Color(0xFF64748B),
-            glassSurfaceDark = Color(0xFFE8EDF5)
+            inkPrimary = if (preset == AppThemePreset.NEXUS) Color(0xFF09250A) else Color(0xFF0F172A),
+            inkSecondary = if (preset == AppThemePreset.NEXUS) Color(0xFF334D34) else Color(0xFF475569),
+            inkMuted = if (preset == AppThemePreset.NEXUS) Color(0xFF536B54) else Color(0xFF64748B),
+            glassSurfaceDark = if (preset == AppThemePreset.NEXUS) Color(0xFFE1E8D8) else Color(0xFFE8EDF5)
         )
     } else {
         val (bg, surface, subtle, elevated, border, borderStrong) = when (preset) {
+            AppThemePreset.NEXUS -> SurfaceTokens(
+                Color(0xFF091A0A), Color(0xFF102811), Color(0xFF183619),
+                Color(0xFF0D210E), Color(0xFF244725), Color(0xFF356037)
+            )
             AppThemePreset.COBALT -> SurfaceTokens(
                 Color(0xFF0B1120), Color(0xFF131C2E), Color(0xFF1B263B),
                 Color(0xFF101829), Color(0xFF233047), Color(0xFF33435E)
@@ -139,6 +150,7 @@ fun buildPalette(preset: AppThemePreset, isDark: Boolean): AppPalette {
             )
         }
         val (primary, primaryDark, primarySoft, onPrimary) = when (preset) {
+            AppThemePreset.NEXUS -> PrimaryTokens(Color(0xFFCEF988), Color(0xFFB6E866), Color(0xFF1F3E1E), Color(0xFF09250A))
             AppThemePreset.COBALT -> PrimaryTokens(Color(0xFF3B82F6), Color(0xFF2563EB), Color(0xFF172554), Color.White)
             AppThemePreset.EMERALD -> PrimaryTokens(Color(0xFF10B981), Color(0xFF059669), Color(0xFF064E3B), Color.White)
             AppThemePreset.INDIGO -> PrimaryTokens(Color(0xFF6366F1), Color(0xFF4F46E5), Color(0xFF1E1B4B), Color.White)
@@ -164,8 +176,8 @@ fun buildPalette(preset: AppThemePreset, isDark: Boolean): AppPalette {
             indigoSoft = Color(0xFF1E1F47),
             violetAccent = Color(0xFFA78BFA),
             violetSoft = Color(0xFF281C45),
-            successGreen = Color(0xFF34D399),
-            successSoft = Color(0xFF0C3128),
+            successGreen = if (preset == AppThemePreset.NEXUS) Color(0xFF6FE296) else Color(0xFF34D399),
+            successSoft = if (preset == AppThemePreset.NEXUS) Color(0xFF11351F) else Color(0xFF0C3128),
             warningAmber = Color(0xFFFBBF24),
             warningSoft = Color(0xFF3B2809),
             dangerRed = Color(0xFFF87171),
@@ -174,10 +186,10 @@ fun buildPalette(preset: AppThemePreset, isDark: Boolean): AppPalette {
             tealSoft = Color(0xFF0D2F2D),
             slateAccent = Color(0xFFCBD5E1),
             slateSoft = Color(0xFF1E293B),
-            inkPrimary = Color(0xFFF1F5F9),
-            inkSecondary = Color(0xFFCBD5E1),
-            inkMuted = Color(0xFF94A3B8),
-            glassSurfaceDark = Color(0xFF1E293B)
+            inkPrimary = if (preset == AppThemePreset.NEXUS) Color(0xFFF1F7EA) else Color(0xFFF1F5F9),
+            inkSecondary = if (preset == AppThemePreset.NEXUS) Color(0xFFC8D8BE) else Color(0xFFCBD5E1),
+            inkMuted = if (preset == AppThemePreset.NEXUS) Color(0xFF93AA8B) else Color(0xFF94A3B8),
+            glassSurfaceDark = if (preset == AppThemePreset.NEXUS) Color(0xFF183619) else Color(0xFF1E293B)
         )
     }
 }
@@ -198,7 +210,7 @@ private data class PrimaryTokens(
     val onPrimary: Color
 )
 
-val LocalAppPalette = staticCompositionLocalOf { buildPalette(AppThemePreset.COBALT, isDark = false) }
+val LocalAppPalette = staticCompositionLocalOf { buildPalette(AppThemePreset.NEXUS, isDark = false) }
 
 // Live theme-reactive color properties backed by LocalAppPalette
 val AppBackground: Color

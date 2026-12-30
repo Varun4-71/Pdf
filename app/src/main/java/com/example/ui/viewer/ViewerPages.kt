@@ -14,6 +14,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -75,13 +78,22 @@ import kotlin.math.roundToInt
 
 /** Reports taps and double taps without ever blocking scrolling or pinching. */
 @Composable
-fun Modifier.tapGestures(onTap: () -> Unit, onDoubleTap: (Offset) -> Unit): Modifier {
+fun Modifier.tapGestures(
+    shouldIgnoreTap: () -> Boolean = { false },
+    onTap: () -> Unit,
+    onDoubleTap: (Offset) -> Unit
+): Modifier {
+    val ignore = rememberUpdatedState(shouldIgnoreTap)
     val tap = rememberUpdatedState(onTap)
     val double = rememberUpdatedState(onDoubleTap)
     return this.pointerInput(Unit) {
         detectTapGestures(
-            onTap = { tap.value.invoke() },
-            onDoubleTap = { offset -> double.value.invoke(offset) }
+            onTap = {
+                if (!ignore.value.invoke()) tap.value.invoke()
+            },
+            onDoubleTap = { offset ->
+                if (!ignore.value.invoke()) double.value.invoke(offset)
+            }
         )
     }
 }
@@ -100,98 +112,128 @@ fun Modifier.pinchZoomGestures(
     baseW: () -> Float,
     baseH: () -> Float,
     focalOffsetY: Float = 0f,
-    onContinuousPinch: ((zoomBefore: Float, zoomAfter: Float, prevFocalY: Float, currFocalY: Float) -> Unit)? = null
+    computePanX: ((panBefore: Float, zoomBefore: Float, zoomAfter: Float, prevFocalX: Float, currFocalX: Float) -> Float)? = null,
+    computeMaxPanX: ((zoom: Float) -> Float)? = null,
+    onContinuousPinch: ((zoomBefore: Float, zoomAfter: Float, prevFocalY: Float, currFocalY: Float) -> Unit)? = null,
+    onContinuousPinchPause: (() -> Unit)? = null
 ): Modifier {
     val curViewportW = rememberUpdatedState(viewportW)
     val curViewportH = rememberUpdatedState(viewportH)
     val curBaseW = rememberUpdatedState(baseW)
     val curBaseH = rememberUpdatedState(baseH)
     val curFocalOffsetY = rememberUpdatedState(focalOffsetY)
+    val curComputePanX = rememberUpdatedState(computePanX)
+    val curComputeMaxPanX = rememberUpdatedState(computeMaxPanX)
     val curOnContinuousPinch = rememberUpdatedState(onContinuousPinch)
+    val curOnContinuousPinchPause = rememberUpdatedState(onContinuousPinchPause)
 
     return this.pointerInput(state, panVertical) {
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            do {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                val pressedCount = event.changes.count { it.pressed }
-                val samples = event.changes.map { c ->
-                    PointerSample(
-                        id = c.id.value,
-                        prevX = c.previousPosition.x,
-                        prevY = c.previousPosition.y,
-                        currX = c.position.x,
-                        currY = c.position.y,
-                        prevPressed = c.previousPressed,
-                        currPressed = c.pressed
-                    )
-                }
-                val frame = computePinchFrame(samples)
-
-                if (pressedCount >= 2) {
-                    if (frame != null && frame.pointerCount >= 2) {
-                        val before = state.zoom
-                        val after = (before * frame.zoomChange).coerceIn(MIN_ZOOM, MAX_ZOOM)
-                        val offsetY = curFocalOffsetY.value
-                        val prevFy = frame.prevCentroidY - offsetY
-                        val currFy = frame.currCentroidY - offsetY
-                        val vw = curViewportW.value
-                        val vh = curViewportH.value
-                        val bw = curBaseW.value.invoke()
-                        val bh = curBaseH.value.invoke()
-
-                        val newPanX = computeAxisZoom(
-                            viewportSize = vw,
-                            baseSize = bw,
-                            panBefore = state.panX,
-                            zoomBefore = before,
-                            zoomAfter = after,
-                            prevFocal = frame.prevCentroidX,
-                            currFocal = frame.currCentroidX
+            var hadMultiTouch = false
+            var pinchActive = false
+            try {
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val pressedCount = event.changes.count { it.pressed }
+                    val samples = event.changes.map { c ->
+                        PointerSample(
+                            id = c.id.value,
+                            prevX = c.previousPosition.x,
+                            prevY = c.previousPosition.y,
+                            currX = c.position.x,
+                            currY = c.position.y,
+                            prevPressed = c.previousPressed,
+                            currPressed = c.pressed
                         )
-                        val newPanY = if (panVertical) {
-                            computeAxisZoom(
-                                viewportSize = vh,
-                                baseSize = bh,
-                                panBefore = state.panY,
-                                zoomBefore = before,
-                                zoomAfter = after,
-                                prevFocal = prevFy,
-                                currFocal = currFy
-                            )
-                        } else {
-                            state.panY
-                        }
+                    }
+                    val frame = computePinchFrame(samples)
 
-                        state.zoom = after
-                        state.panX = newPanX
-                        if (panVertical) {
-                            state.panY = newPanY
-                        } else {
-                            curOnContinuousPinch.value?.invoke(before, after, frame.prevCentroidY, frame.currCentroidY)
+                    if (pressedCount >= 2) {
+                        hadMultiTouch = true
+                        pinchActive = true
+                        if (frame != null && frame.pointerCount >= 2) {
+                            val before = state.zoom
+                            val after = (before * frame.zoomChange).coerceIn(MIN_ZOOM, MAX_ZOOM)
+                            val offsetY = curFocalOffsetY.value
+                            val prevFy = frame.prevCentroidY - offsetY
+                            val currFy = frame.currCentroidY - offsetY
+                            val vw = curViewportW.value
+                            val vh = curViewportH.value
+                            val bw = curBaseW.value.invoke()
+                            val bh = curBaseH.value.invoke()
+
+                            val customPanX = curComputePanX.value
+                            val newPanX = if (customPanX != null) {
+                                customPanX(state.panX, before, after, frame.prevCentroidX, frame.currCentroidX)
+                            } else {
+                                computeAxisZoom(
+                                    viewportSize = vw,
+                                    baseSize = bw,
+                                    panBefore = state.panX,
+                                    zoomBefore = before,
+                                    zoomAfter = after,
+                                    prevFocal = frame.prevCentroidX,
+                                    currFocal = frame.currCentroidX
+                                )
+                            }
+                            val newPanY = if (panVertical) {
+                                computeAxisZoom(
+                                    viewportSize = vh,
+                                    baseSize = bh,
+                                    panBefore = state.panY,
+                                    zoomBefore = before,
+                                    zoomAfter = after,
+                                    prevFocal = prevFy,
+                                    currFocal = currFy
+                                )
+                            } else {
+                                state.panY
+                            }
+
+                            state.zoom = after
+                            state.panX = newPanX
+                            if (panVertical) {
+                                state.panY = newPanY
+                            } else {
+                                curOnContinuousPinch.value?.invoke(before, after, frame.prevCentroidY, frame.currCentroidY)
+                            }
+                            state.pulsePageIndicator()
                         }
-                    }
-                    for (change in event.changes) {
-                        if (change.positionChanged()) change.consume()
-                    }
-                } else if (pressedCount == 1 && state.zoom > ZOOM_SNAP_EPSILON && frame != null) {
-                    val dx = frame.currCentroidX - frame.prevCentroidX
-                    val dy = frame.currCentroidY - frame.prevCentroidY
-                    val vw = curViewportW.value
-                    val vh = curViewportH.value
-                    val bw = curBaseW.value.invoke()
-                    val bh = curBaseH.value.invoke()
-                    val maxX = max(0f, bw * state.zoom - vw)
-                    val maxY = max(0f, bh * state.zoom - vh)
-                    state.panX = (state.panX - dx).coerceIn(0f, maxX)
-                    if (panVertical) {
-                        state.panY = (state.panY - dy).coerceIn(0f, maxY)
                         for (change in event.changes) {
                             if (change.positionChanged()) change.consume()
                         }
+                    } else {
+                        if (pinchActive) {
+                            pinchActive = false
+                            curOnContinuousPinchPause.value?.invoke()
+                        }
+                        if (pressedCount == 1 && state.zoom > ZOOM_SNAP_EPSILON && frame != null) {
+                            val dx = frame.currCentroidX - frame.prevCentroidX
+                            val dy = frame.currCentroidY - frame.prevCentroidY
+                            val vw = curViewportW.value
+                            val vh = curViewportH.value
+                            val bw = curBaseW.value.invoke()
+                            val bh = curBaseH.value.invoke()
+                            val maxX = curComputeMaxPanX.value?.invoke(state.zoom)
+                                ?: max(0f, bw * state.zoom - vw)
+                            val maxY = max(0f, bh * state.zoom - vh)
+                            state.panX = (state.panX - dx).coerceIn(0f, maxX)
+                            if (panVertical) {
+                                state.panY = (state.panY - dy).coerceIn(0f, maxY)
+                                for (change in event.changes) {
+                                    if (change.positionChanged()) change.consume()
+                                }
+                            }
+                        }
                     }
+                } while (event.changes.any { it.pressed })
+            } finally {
+                if (pinchActive) curOnContinuousPinchPause.value?.invoke()
+                if (hadMultiTouch) {
+                    state.lastPinchEndMs = System.currentTimeMillis()
                 }
-            } while (event.changes.any { it.pressed })
+            }
         }
     }
 }
@@ -260,17 +302,25 @@ fun PdfPage(
         }
         for (link in links) {
             val rr = rotateNorm(NormRect(link.left, link.top, link.right, link.bottom), rotation)
+            val linkDesc = if (link.targetPage >= 0) {
+                "Go to page ${link.targetPage + 1}"
+            } else if (!link.uri.isNullOrBlank()) {
+                "Open link ${link.uri}"
+            } else {
+                "PDF link"
+            }
             Box(
                 modifier = Modifier
                     .offset(x = width * rr.left, y = height * rr.top)
                     .size(width * (rr.right - rr.left), height * (rr.bottom - rr.top))
-                    .clickable { onLink(link) }
+                    .semantics { contentDescription = linkDesc }
+                    .clickable(role = Role.Button) { onLink(link) }
             )
         }
     }
 }
 
-/** All pages stacked vertically. Zoom widens every page; the content pans sideways. */
+/** All pages stacked vertically. Zoom widens every page linearly; the content pans sideways. */
 @Composable
 fun ContinuousView(
     session: ViewerSession,
@@ -284,9 +334,16 @@ fun ContinuousView(
 ) {
     val density = LocalDensity.current
     val lastIndex = max(0, session.pageCount - 1)
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = state.currentPage.coerceIn(0, lastIndex))
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = state.currentPage.coerceIn(0, lastIndex),
+        initialFirstVisibleItemScrollOffset = state.pendingScrollOffset.coerceAtLeast(0)
+    )
+    var activePinchAnchor by remember { mutableStateOf<ContinuousPinchAnchor?>(null) }
 
     LaunchedEffect(listState) {
+        if (state.pendingScrollOffset > 0) {
+            state.pendingScrollOffset = 0
+        }
         snapshotFlow {
             val info = listState.layoutInfo
             val center = (info.viewportStartOffset + info.viewportEndOffset) / 2
@@ -297,13 +354,22 @@ fun ContinuousView(
                     break
                 }
             }
-            page
-        }.collect { page -> state.currentPage = page }
+            Triple(page, listState.firstVisibleItemScrollOffset, listState.isScrollInProgress)
+        }.collect { (page, offset, inProgress) ->
+            val pageChanged = page != state.currentPage
+            state.currentPage = page
+            state.scrollOffset = offset
+            state.scrolling = inProgress
+            if (inProgress || pageChanged) {
+                state.pulsePageIndicator()
+            }
+        }
     }
     LaunchedEffect(state.jumpTo) {
         val target = state.jumpTo
         if (target != null) {
-            listState.scrollToItem(target.coerceIn(0, lastIndex))
+            listState.scrollToItem(target.coerceIn(0, lastIndex), 0)
+            state.pulsePageIndicator()
             state.jumpTo = null
         }
     }
@@ -314,11 +380,51 @@ fun ContinuousView(
         val viewportHPx = with(density) { maxHeight.toPx() }
         val pageSpacingPx = with(density) { 10.dp.toPx() }
         val pageInsetPx = with(density) { 16.dp.toPx() }
-        val contentW = viewportW * state.zoom
+        val afterContentPaddingPx = with(density) { (bottomPad + 16.dp).toPx() }
+        val basePageW = (viewportW - 16.dp).coerceAtLeast(1.dp)
+        val pageW = basePageW * state.zoom
+        val contentW = pageW + 16.dp
         val current = search.currentHit
         val groupedHits = search.hitsByPage
 
-        fun scrollAroundFocal(zoomBefore: Float, zoomAfter: Float, prevFocalY: Float, currFocalY: Float) {
+        fun pageHeightAtZoom(index: Int, zoom: Float): Float {
+            val widthAtZoom = computeContinuousPageWidth(viewportPx, pageInsetPx, zoom)
+            return widthAtZoom * session.ratioOf(index, state.rotation)
+        }
+
+        // Keep horizontal pan within bounds when viewport or rotation changes.
+        LaunchedEffect(viewportPx, state.zoom, state.rotation) {
+            val maxPanX = computeContinuousMaxPanX(viewportPx, pageInsetPx, state.zoom)
+            if (state.panX > maxPanX) state.panX = maxPanX
+            if (state.panX < 0f || !state.panX.isFinite()) state.panX = 0f
+        }
+
+        fun scrollWithAnchor(zoomAfter: Float, prevFocalY: Float, currFocalY: Float) {
+            val info = listState.layoutInfo
+            val visible = info.visibleItemsInfo
+            if (visible.isEmpty()) return
+            val metrics = visible.map { ContinuousItemMetric(it.index, it.offset, it.size) }
+            val anchor = activePinchAnchor ?: captureContinuousPinchAnchor(
+                visibleItems = metrics,
+                viewportStartOffset = info.viewportStartOffset,
+                focalY = prevFocalY
+            )?.also { activePinchAnchor = it } ?: return
+
+            val target = computeContinuousAnchorTarget(
+                anchor = anchor,
+                currFocalY = currFocalY,
+                zoomAfter = zoomAfter,
+                viewportStartOffset = info.viewportStartOffset,
+                viewportHeightPx = viewportHPx,
+                afterContentPaddingPx = afterContentPaddingPx,
+                pageSpacingPx = pageSpacingPx,
+                pageCount = session.pageCount,
+                pageHeightAtZoom = ::pageHeightAtZoom
+            )
+            listState.requestScrollToItem(target.index, target.offset)
+        }
+
+        fun scrollAroundOneShot(zoomBefore: Float, zoomAfter: Float, focalY: Float) {
             val info = listState.layoutInfo
             val visible = info.visibleItemsInfo
             if (visible.isEmpty()) return
@@ -333,8 +439,13 @@ fun ContinuousView(
                 zoomAfter = zoomAfter,
                 viewportWidthPx = viewportPx,
                 pageInsetPx = pageInsetPx,
-                prevFocalY = prevFocalY,
-                currFocalY = currFocalY
+                prevFocalY = focalY,
+                currFocalY = focalY,
+                linearPageScaling = true,
+                pageCount = session.pageCount,
+                viewportHeightPx = viewportHPx,
+                afterContentPaddingPx = afterContentPaddingPx,
+                pageHeightAtZoom = ::pageHeightAtZoom
             )
             listState.requestScrollToItem(target.index, target.offset)
         }
@@ -349,11 +460,29 @@ fun ContinuousView(
                     viewportH = viewportHPx,
                     baseW = { viewportPx },
                     baseH = { viewportHPx },
-                    onContinuousPinch = { before, after, prevFy, currFy ->
-                        scrollAroundFocal(before, after, prevFy, currFy)
+                    computePanX = { panBefore, zoomBefore, zoomAfter, prevFx, currFx ->
+                        computeContinuousAxisPanX(
+                            viewportWidthPx = viewportPx,
+                            pageInsetPx = pageInsetPx,
+                            panBefore = panBefore,
+                            zoomBefore = zoomBefore,
+                            zoomAfter = zoomAfter,
+                            prevFocalX = prevFx,
+                            currFocalX = currFx
+                        )
+                    },
+                    computeMaxPanX = { z ->
+                        computeContinuousMaxPanX(viewportPx, pageInsetPx, z)
+                    },
+                    onContinuousPinch = { _, after, prevFy, currFy ->
+                        scrollWithAnchor(after, prevFy, currFy)
+                    },
+                    onContinuousPinchPause = {
+                        activePinchAnchor = null
                     }
                 )
                 .tapGestures(
+                    shouldIgnoreTap = { System.currentTimeMillis() - state.lastPinchEndMs < 260L },
                     onTap = onTap,
                     onDoubleTap = { offset ->
                         if (state.zoom > 1.05f) {
@@ -361,19 +490,20 @@ fun ContinuousView(
                         } else {
                             val before = state.zoom
                             val after = 2.5f
-                            val newPanX = computeAxisZoom(
-                                viewportSize = viewportPx,
-                                baseSize = viewportPx,
+                            val newPanX = computeContinuousAxisPanX(
+                                viewportWidthPx = viewportPx,
+                                pageInsetPx = pageInsetPx,
                                 panBefore = state.panX,
                                 zoomBefore = before,
                                 zoomAfter = after,
-                                prevFocal = offset.x,
-                                currFocal = offset.x
+                                prevFocalX = offset.x,
+                                currFocalX = offset.x
                             )
                             state.zoom = after
                             state.panX = newPanX
-                            scrollAroundFocal(before, after, offset.y, offset.y)
+                            scrollAroundOneShot(before, after, offset.y)
                         }
+                        state.pulsePageIndicator()
                     }
                 )
         ) {
@@ -399,7 +529,7 @@ fun ContinuousView(
                             PdfPage(
                                 session = session,
                                 index = i,
-                                width = contentW - 16.dp,
+                                width = pageW,
                                 rotation = state.rotation,
                                 colorMode = state.colorMode,
                                 hits = groupedHits[i] ?: emptyList(),
@@ -420,7 +550,7 @@ private fun fitSize(viewW: Float, viewH: Float, ratio: Float, zoom: Float): Pair
     return Pair(w, w * ratio)
 }
 
-private fun spreadRatio(session: ViewerSession, first: Int, perSpread: Int, rotation: Int): Float {
+internal fun spreadRatioFor(session: ViewerSession, first: Int, perSpread: Int, rotation: Int): Float {
     val r1 = session.ratioOf(first, rotation)
     if (perSpread == 1) return r1
     val r2 = if (first + 1 < session.pageCount) session.ratioOf(first + 1, rotation) else r1
@@ -445,21 +575,36 @@ fun PagedView(
     val perSpread = if (twoPage) 2 else 1
     val spreadCount = (session.pageCount + perSpread - 1) / perSpread
     val lastSpread = max(0, spreadCount - 1)
+    val initialSpread = (state.currentPage / perSpread).coerceIn(0, lastSpread)
     val pagerState = rememberPagerState(
-        initialPage = (state.currentPage / perSpread).coerceIn(0, lastSpread),
+        initialPage = initialSpread,
         pageCount = { spreadCount }
     )
+    var lastObservedSpread by remember(pagerState) { mutableStateOf(initialSpread) }
 
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.currentPage }.collect { spread ->
-            state.currentPage = spread * perSpread
-            state.resetZoom()
+        snapshotFlow {
+            Pair(pagerState.currentPage, pagerState.isScrollInProgress)
+        }.collect { (spread, inProgress) ->
+            state.scrolling = inProgress
+            if (inProgress) state.pulsePageIndicator()
+            if (spread != lastObservedSpread) {
+                lastObservedSpread = spread
+                state.currentPage = spread * perSpread
+                state.scrollOffset = 0
+                state.resetZoom()
+                state.pulsePageIndicator()
+            } else {
+                state.currentPage = spread * perSpread
+            }
         }
     }
     LaunchedEffect(state.jumpTo) {
         val target = state.jumpTo
         if (target != null) {
-            pagerState.scrollToPage((target / perSpread).coerceIn(0, lastSpread))
+            val targetSpread = (target / perSpread).coerceIn(0, lastSpread)
+            pagerState.scrollToPage(targetSpread)
+            state.pulsePageIndicator()
             state.jumpTo = null
         }
     }
@@ -473,8 +618,25 @@ fun PagedView(
 
         fun currentBaseSize(): Pair<Float, Float> {
             val first = (state.currentPage / perSpread) * perSpread
-            val ratio = spreadRatio(session, first, perSpread, state.rotation)
+            val ratio = spreadRatioFor(session, first, perSpread, state.rotation)
             return fitSize(viewW, viewH, ratio, 1f)
+        }
+
+        // Clamp restored/rotated transform safely whenever viewport or orientation changes.
+        LaunchedEffect(viewW, viewH, state.rotation, state.currentPage) {
+            val base = currentBaseSize()
+            val clamped = clampZoomAndPanForViewport(
+                zoom = state.zoom,
+                panX = state.panX,
+                panY = state.panY,
+                viewW = viewW,
+                viewH = viewH,
+                baseW = base.first,
+                baseH = base.second
+            )
+            if (clamped.zoom != state.zoom) state.zoom = clamped.zoom
+            if (clamped.panX != state.panX) state.panX = clamped.panX
+            if (clamped.panY != state.panY) state.panY = clamped.panY
         }
 
         Box(
@@ -490,6 +652,7 @@ fun PagedView(
                     focalOffsetY = topPadPx
                 )
                 .tapGestures(
+                    shouldIgnoreTap = { System.currentTimeMillis() - state.lastPinchEndMs < 260L },
                     onTap = onTap,
                     onDoubleTap = { offset ->
                         if (state.zoom > 1.05f) {
@@ -519,6 +682,7 @@ fun PagedView(
                             )
                             state.zoom = after
                         }
+                        state.pulsePageIndicator()
                     }
                 )
         ) {
@@ -529,8 +693,12 @@ fun PagedView(
                 modifier = Modifier.fillMaxSize()
             ) { spread ->
                 val first = spread * perSpread
-                val ratio = spreadRatio(session, first, perSpread, state.rotation)
-                val sized = fitSize(viewW, viewH, ratio, state.zoom)
+                val ratio = spreadRatioFor(session, first, perSpread, state.rotation)
+                val isCurrentSpread = spread == pagerState.currentPage
+                val spreadZoom = if (isCurrentSpread) state.zoom else 1f
+                val spreadPanX = if (isCurrentSpread) state.panX else 0f
+                val spreadPanY = if (isCurrentSpread) state.panY else 0f
+                val sized = fitSize(viewW, viewH, ratio, spreadZoom)
                 val wPx = sized.first
                 val hPx = sized.second
                 val wDp = with(density) { wPx.toDp() }
@@ -546,8 +714,8 @@ fun PagedView(
                             .wrapContentSize(Alignment.TopStart, unbounded = true)
                             .size(wDp, hDp)
                             .offset {
-                                val x = computeAxisOrigin(viewW, wPx, state.panX)
-                                val y = computeAxisOrigin(viewH, hPx, state.panY)
+                                val x = computeAxisOrigin(viewW, wPx, spreadPanX)
+                                val y = computeAxisOrigin(viewH, hPx, spreadPanY)
                                 IntOffset(x.roundToInt(), y.roundToInt())
                             }
                     ) {

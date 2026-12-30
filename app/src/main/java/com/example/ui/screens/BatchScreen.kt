@@ -13,15 +13,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -48,10 +52,16 @@ import com.example.batch.JobStatus
 import com.example.engine.HeaderFooterSpec
 import com.example.engine.OutputFile
 import com.example.engine.PdfEngine
+import com.example.engine.ToolSessionStore
 import com.example.engine.WatermarkSpec
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.rounded.Refresh
 import com.example.model.CompressionLevel
+import com.example.model.OperationKind
 import com.example.ui.components.AppTextField
 import com.example.ui.components.ChoiceChips
+import com.example.ui.components.DocumentProcessAnimation
 import com.example.ui.components.FileRow
 import com.example.ui.components.HelperText
 import com.example.ui.components.LabeledSlider
@@ -77,17 +87,18 @@ fun BatchScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val batch by BatchManager.state.collectAsState()
+    val session = ToolSessionStore.batch
     val operations = BatchOperation.values()
-    var opIndex by remember { mutableIntStateOf(0) }
-    val files = remember { mutableStateListOf<Pair<Uri, String>>() }
+    val opIndex = session.opIndex.coerceIn(0, operations.lastIndex)
+    val files = session.files
 
-    var levelIndex by remember { mutableIntStateOf(1) }
-    var wmText by remember { mutableStateOf("CONFIDENTIAL") }
-    var wmOpacity by remember { mutableFloatStateOf(30f) }
-    var hfIndex by remember { mutableIntStateOf(0) }
-    var hfCustom by remember { mutableStateOf("{name}  -  page {page}") }
-    var rotateIndex by remember { mutableIntStateOf(0) }
-    var pngImages by remember { mutableIntStateOf(0) }
+    val levelIndex = session.levelIndex
+    val wmText = session.wmText
+    val wmOpacity = session.wmOpacity
+    val hfIndex = session.hfIndex
+    val hfCustom = session.hfCustom
+    val rotateIndex = session.rotateIndex
+    val pngImages = session.pngImages
 
     val operation = operations[opIndex]
     val levels = CompressionLevel.values()
@@ -145,6 +156,7 @@ fun BatchScreen(onBack: () -> Unit) {
     }
 
     val hasJobs = batch.jobs.isNotEmpty()
+    var confirmCancelBatch by remember { mutableStateOf(false) }
 
     ToolScreenFrame(
         title = "Batch tasks",
@@ -154,16 +166,16 @@ fun BatchScreen(onBack: () -> Unit) {
             if (!hasJobs) {
                 PrimaryButton(
                     text = "Start (" + files.size + (if (files.size == 1) " file)" else " files)"),
-                    icon = Icons.Default.PlayArrow,
+                    icon = Icons.Rounded.PlayArrow,
                     enabled = files.isNotEmpty(),
                     onClick = { startWithPermission() }
                 )
             } else if (batch.running) {
                 PrimaryButton(
                     text = "Cancel",
-                    icon = Icons.Default.Close,
+                    icon = Icons.Rounded.Close,
                     isPrimary = false,
-                    onClick = { BatchManager.cancel() }
+                    onClick = { confirmCancelBatch = true }
                 )
             }
         }
@@ -176,7 +188,7 @@ fun BatchScreen(onBack: () -> Unit) {
                         selectedIndex = opIndex,
                         onSelect = {
                             if (it != opIndex) files.clear()
-                            opIndex = it
+                            session.opIndex = it
                         }
                     )
                     HelperText(operation.description)
@@ -189,14 +201,14 @@ fun BatchScreen(onBack: () -> Unit) {
                             FileRow(
                                 name = f.second,
                                 detail = "Ready",
-                                icon = Icons.Default.PictureAsPdf,
+                                icon = Icons.Rounded.PictureAsPdf,
                                 onRemove = { files.removeAt(index) }
                             )
                         }
                     }
                     PrimaryButton(
                         text = if (files.isEmpty()) "Choose files" else "Add more files",
-                        icon = Icons.Default.Add,
+                        icon = Icons.Rounded.Add,
                         isPrimary = false,
                         onClick = { picker() }
                     )
@@ -212,22 +224,22 @@ fun BatchScreen(onBack: () -> Unit) {
                             ChoiceChips(
                                 options = levels.map { it.title },
                                 selectedIndex = levelIndex,
-                                onSelect = { levelIndex = it }
+                                onSelect = { session.levelIndex = it }
                             )
                             HelperText(levels[levelIndex].description)
                         }
                         BatchOperation.WATERMARK -> {
-                            AppTextField(wmText, { wmText = it }, "Watermark text")
-                            LabeledSlider("Strength", wmOpacity, { wmOpacity = it }, 5f..100f, wmOpacity.roundToInt().toString() + "%")
+                            AppTextField(wmText, { session.wmText = it }, "Watermark text")
+                            LabeledSlider("Strength", wmOpacity, { session.wmOpacity = it }, 5f..100f, wmOpacity.roundToInt().toString() + "%")
                         }
                         BatchOperation.HEADER_FOOTER -> {
                             ChoiceChips(
                                 options = listOf("Page X of Y", "Page number", "Name and date", "Custom footer"),
                                 selectedIndex = hfIndex,
-                                onSelect = { hfIndex = it }
+                                onSelect = { session.hfIndex = it }
                             )
                             if (hfIndex == 3) {
-                                AppTextField(hfCustom, { hfCustom = it }, "Footer text")
+                                AppTextField(hfCustom, { session.hfCustom = it }, "Footer text")
                                 HelperText("Use {page}, {total}, {date} and {name}.")
                             }
                         }
@@ -235,14 +247,14 @@ fun BatchScreen(onBack: () -> Unit) {
                             ChoiceChips(
                                 options = listOf("90\u00B0 clockwise", "180\u00B0", "90\u00B0 anticlockwise"),
                                 selectedIndex = rotateIndex,
-                                onSelect = { rotateIndex = it }
+                                onSelect = { session.rotateIndex = it }
                             )
                         }
                         BatchOperation.TO_IMAGES -> {
                             ChoiceChips(
                                 options = listOf("JPG (smaller)", "PNG (sharper)"),
                                 selectedIndex = pngImages,
-                                onSelect = { pngImages = it }
+                                onSelect = { session.pngImages = it }
                             )
                         }
                     }
@@ -250,19 +262,50 @@ fun BatchScreen(onBack: () -> Unit) {
             }
         } else {
             item {
+                val runningJobs = batch.jobs.filter { it.status == JobStatus.RUNNING }
+                val showIndeterminateBar = batch.running &&
+                    runningJobs.isNotEmpty() &&
+                    runningJobs.all { it.indeterminate } &&
+                    batch.doneCount == 0 &&
+                    batch.failedCount == 0
                 SectionCard(title = if (batch.running) "Working" else "Finished") {
-                    LinearProgressIndicator(
-                        progress = { batch.overallProgress },
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        color = CyanAccent,
-                        trackColor = com.example.ui.theme.BorderSubtle
-                    )
-                    Text(
-                        text = batch.doneCount.toString() + " of " + batch.jobs.size + " done" +
-                            (if (batch.failedCount > 0) ", " + batch.failedCount + " failed" else ""),
-                        color = TextSecondary,
-                        fontSize = 13.sp
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (batch.running) {
+                            DocumentProcessAnimation(
+                                kind = OperationKind.BATCH,
+                                size = 48.dp
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (showIndeterminateBar) {
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = CyanAccent,
+                                    trackColor = com.example.ui.theme.BorderSubtle
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    progress = { batch.overallProgress.coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = CyanAccent,
+                                    trackColor = com.example.ui.theme.BorderSubtle
+                                )
+                            }
+                            Text(
+                                text = batch.doneCount.toString() + " of " + batch.jobs.size + " done" +
+                                    (if (batch.failedCount > 0) ", " + batch.failedCount + " failed" else ""),
+                                color = TextSecondary,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
                     if (batch.running) {
                         HelperText("You can leave this screen or the app. A notification shows progress.")
                     }
@@ -278,10 +321,10 @@ fun BatchScreen(onBack: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         when (job.status) {
-                            JobStatus.DONE -> Icon(imageVector = Icons.Default.CheckCircle, contentDescription = "Done", tint = SoftEmerald)
-                            JobStatus.FAILED -> Icon(imageVector = Icons.Default.ErrorOutline, contentDescription = "Failed", tint = RadiantRose)
-                            JobStatus.CANCELLED -> Icon(imageVector = Icons.Default.Close, contentDescription = "Cancelled", tint = TextMuted)
-                            else -> Icon(imageVector = Icons.Default.PictureAsPdf, contentDescription = null, tint = TextMuted)
+                            JobStatus.DONE -> Icon(imageVector = Icons.Rounded.CheckCircle, contentDescription = stringResource(R.string.batch_status_done), tint = SoftEmerald)
+                            JobStatus.FAILED -> Icon(imageVector = Icons.Rounded.ErrorOutline, contentDescription = stringResource(R.string.batch_status_failed), tint = RadiantRose)
+                            JobStatus.CANCELLED -> Icon(imageVector = Icons.Rounded.Close, contentDescription = stringResource(R.string.batch_status_cancelled), tint = TextMuted)
+                            else -> Icon(imageVector = Icons.Rounded.PictureAsPdf, contentDescription = null, tint = TextMuted)
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -291,12 +334,24 @@ fun BatchScreen(onBack: () -> Unit) {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val statusPrefix = when (job.status) {
+                                JobStatus.QUEUED -> stringResource(R.string.batch_status_queued)
+                                JobStatus.RUNNING -> stringResource(R.string.batch_status_running)
+                                JobStatus.DONE -> stringResource(R.string.batch_status_done)
+                                JobStatus.FAILED -> stringResource(R.string.batch_status_failed)
+                                JobStatus.CANCELLED -> stringResource(R.string.batch_status_cancelled)
+                            }
                             val detail = when (job.status) {
-                                JobStatus.QUEUED -> "Waiting"
-                                JobStatus.RUNNING -> (job.progress * 100f).roundToInt().toString() + "%"
-                                JobStatus.DONE -> job.outputs.size.toString() + (if (job.outputs.size == 1) " file" else " files")
-                                JobStatus.FAILED -> job.error ?: "Failed"
-                                JobStatus.CANCELLED -> "Cancelled"
+                                JobStatus.QUEUED -> statusPrefix
+                                JobStatus.RUNNING -> if (job.indeterminate) {
+                                    "$statusPrefix · ${job.stage.ifBlank { "Working..." }}"
+                                } else {
+                                    val pct = (job.progress.coerceIn(0f, 1f) * 100f).roundToInt()
+                                    if (job.stage.isNotBlank()) "$statusPrefix · ${job.stage} · $pct%" else "$statusPrefix · $pct%"
+                                }
+                                JobStatus.DONE -> "$statusPrefix · " + job.outputs.size.toString() + (if (job.outputs.size == 1) " file" else " files")
+                                JobStatus.FAILED -> "$statusPrefix · ${job.error ?: "Failed"}"
+                                JobStatus.CANCELLED -> statusPrefix
                             }
                             Text(
                                 text = detail,
@@ -306,6 +361,20 @@ fun BatchScreen(onBack: () -> Unit) {
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                    }
+                }
+            }
+            if (!batch.running && batch.failedCount > 0) {
+                val failedFiles = batch.jobs.filter { it.status == JobStatus.FAILED }.map { Pair(it.uri, it.name) }
+                val activeOp = batch.operation ?: operation
+                if (failedFiles.isNotEmpty()) {
+                    item {
+                        PrimaryButton(
+                            text = "Retry failed (${failedFiles.size})",
+                            icon = Icons.Rounded.Refresh,
+                            isPrimary = false,
+                            onClick = { BatchManager.start(context, activeOp, buildOptions(), failedFiles) }
+                        )
                     }
                 }
             }
@@ -341,5 +410,26 @@ fun BatchScreen(onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    if (confirmCancelBatch) {
+        AlertDialog(
+            onDismissRequest = { confirmCancelBatch = false },
+            title = { Text(stringResource(R.string.confirm_cancel_batch_title)) },
+            text = { Text(stringResource(R.string.confirm_cancel_batch_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmCancelBatch = false
+                    BatchManager.cancel()
+                }) {
+                    Text(stringResource(R.string.action_stop), color = RadiantRose)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmCancelBatch = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
     }
 }

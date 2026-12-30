@@ -42,27 +42,41 @@ object ConvertRouter {
     var lastWarnings: List<String> = emptyList()
         private set
 
+    /** Whether [toPdf] can report truthful intermediate progress fractions for [kind]. */
+    fun supportsDeterminateProgress(kind: FileKind): Boolean {
+        return kind == FileKind.IMAGE || kind == FileKind.TEXT
+    }
+
     /**
      * Converts one file to a PDF in the cache and returns it. PDFs are copied unchanged.
      * Runs off the main thread. Any non-fatal conversion notices are stored in [lastWarnings].
+     * When provided, [onProgress] emits strictly monotonic values in `0f..1f`.
      */
     suspend fun toPdf(
         context: Context,
         uri: Uri,
         name: String,
         kind: FileKind,
-        imageOptions: ImagePdfOptionsHolder = ImagePdfOptionsHolder()
+        imageOptions: ImagePdfOptionsHolder = ImagePdfOptionsHolder(),
+        onProgress: (Float, String) -> Unit = { _, _ -> }
     ): File = withContext(Dispatchers.IO) {
         PdfEngine.initialize(context)
         lastWarnings = emptyList()
         val base = FileUtils.baseNameOf(name)
         when (kind) {
-            FileKind.PDF -> FileUtils.copyToCache(context, uri, "pdf", base)
+            FileKind.PDF -> {
+                onProgress(0f, "Copying PDF")
+                val out = FileUtils.copyToCache(context, uri, "pdf", base)
+                onProgress(1f, "Done")
+                out
+            }
             FileKind.WORD -> {
+                onProgress(0f, "Converting Word document")
                 val src = FileUtils.copyToCache(context, uri, "docx", "word")
                 val out = FileUtils.newFile(context, base, "pdf")
                 try {
                     lastWarnings = DocxToPdf.convert(src, out)
+                    onProgress(1f, "Done")
                 } catch (e: Exception) {
                     throw IOException("\"$name\" could not be read as a Word document. ${e.message ?: ""}".trim())
                 } finally {
@@ -71,10 +85,12 @@ object ConvertRouter {
                 out
             }
             FileKind.EXCEL -> {
+                onProgress(0f, "Converting Excel workbook")
                 val src = FileUtils.copyToCache(context, uri, "xlsx", "sheet")
                 val out = FileUtils.newFile(context, base, "pdf")
                 try {
                     lastWarnings = XlsxToPdf.convert(src, out)
+                    onProgress(1f, "Done")
                 } catch (e: Exception) {
                     throw IOException("\"$name\" could not be read as an Excel workbook. ${e.message ?: ""}".trim())
                 } finally {
@@ -83,10 +99,12 @@ object ConvertRouter {
                 out
             }
             FileKind.POWERPOINT -> {
+                onProgress(0f, "Converting PowerPoint presentation")
                 val src = FileUtils.copyToCache(context, uri, "pptx", "slides")
                 val out = FileUtils.newFile(context, base, "pdf")
                 try {
                     PptxToPdf.convert(src, out)
+                    onProgress(1f, "Done")
                 } catch (e: Exception) {
                     throw IOException("\"$name\" could not be read as a PowerPoint file. ${e.message ?: ""}".trim())
                 } finally {
@@ -104,10 +122,12 @@ object ConvertRouter {
                         jpegQuality = imageOptions.jpegQuality,
                         maxDimension = imageOptions.maxDimension
                     ),
-                    base
+                    base,
+                    onProgress = onProgress
                 )
             }
             FileKind.TEXT -> {
+                onProgress(0f, "Reading text file")
                 val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
                     ?: throw IOException("Could not read \"$name\".")
                 val mono = FileUtils.extensionOf(name) != "txt" && FileUtils.extensionOf(name) != "md"
@@ -115,10 +135,12 @@ object ConvertRouter {
                     context,
                     text,
                     TextPdfOptions(fontFamily = if (mono) "monospace" else "sans-serif", fontSizePt = if (mono) 10f else 12f),
-                    base
+                    base,
+                    onProgress = onProgress
                 )
             }
             FileKind.UNSUPPORTED -> throw IOException(unsupportedReason(name))
         }
     }
 }
+

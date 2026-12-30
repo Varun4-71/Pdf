@@ -35,23 +35,27 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.engine.AppThemePreset
 import com.example.engine.ThemeMode
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.InkMuted
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
+import com.example.ui.theme.NexusRadii
+import com.example.ui.theme.NexusSpacing
 import com.example.ui.theme.PrimaryBlue
 import com.example.ui.theme.PrimaryBlueSoft
 import com.example.ui.theme.SurfaceSubtle
 import com.example.ui.theme.SurfaceWhite
+import com.example.ui.theme.readableContentColorOn
 
-private val ModePillShape = RoundedCornerShape(12.dp)
-private val SwatchCardShape = RoundedCornerShape(14.dp)
+private val ModePillShape = RoundedCornerShape(NexusRadii.Field)
+private val SwatchCardShape = RoundedCornerShape(NexusRadii.Button)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,7 +76,7 @@ fun ThemePickerSheet(
         dragHandle = {
             Box(
                 modifier = Modifier
-                    .padding(top = 12.dp, bottom = 6.dp)
+                    .padding(top = NexusSpacing.Sm, bottom = 6.dp)
                     .size(width = 36.dp, height = 4.dp)
                     .clip(CircleShape)
                     .background(BorderSubtle)
@@ -83,47 +87,44 @@ fun ThemePickerSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+                .padding(
+                    start = NexusSpacing.Lg,
+                    end = NexusSpacing.Lg,
+                    top = NexusSpacing.Xs,
+                    bottom = NexusSpacing.Xl
+                ),
+            verticalArrangement = Arrangement.spacedBy(NexusSpacing.Md)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Themes",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        color = InkPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp
-                    )
+                    text = stringResource(R.string.themes_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = InkPrimary
                 )
                 Text(
-                    text = "Customize appearance and accent color",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = InkMuted,
-                        fontSize = 13.sp
-                    )
+                    text = stringResource(R.string.themes_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkMuted
                 )
             }
 
             // Appearance mode selector
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(NexusSpacing.Xs)) {
                 Text(
-                    text = "Appearance",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        color = InkSecondary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    text = stringResource(R.string.themes_appearance),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = InkSecondary
                 )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(NexusRadii.Button))
                         .background(SurfaceSubtle)
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(NexusSpacing.Xxs),
+                    horizontalArrangement = Arrangement.spacedBy(NexusSpacing.Xxs)
                 ) {
                     ModeOptionPill(
-                        label = "System",
+                        label = stringResource(R.string.theme_mode_system),
                         icon = Icons.Rounded.BrightnessAuto,
                         selected = selectedMode == ThemeMode.SYSTEM,
                         testTag = "theme_mode_system",
@@ -131,7 +132,7 @@ fun ThemePickerSheet(
                         onClick = { onSelectMode(ThemeMode.SYSTEM) }
                     )
                     ModeOptionPill(
-                        label = "Light",
+                        label = stringResource(R.string.theme_mode_light),
                         icon = Icons.Rounded.LightMode,
                         selected = selectedMode == ThemeMode.LIGHT,
                         testTag = "theme_mode_light",
@@ -139,7 +140,7 @@ fun ThemePickerSheet(
                         onClick = { onSelectMode(ThemeMode.LIGHT) }
                     )
                     ModeOptionPill(
-                        label = "Dark",
+                        label = stringResource(R.string.theme_mode_dark),
                         icon = Icons.Rounded.DarkMode,
                         selected = selectedMode == ThemeMode.DARK,
                         testTag = "theme_mode_dark",
@@ -149,18 +150,19 @@ fun ThemePickerSheet(
                 }
             }
 
-            // Color theme preset grid (3 x 2)
+            // Featured Nexus brand preset + classic 3 x 2 palette grid
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Accent palette",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        color = InkSecondary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    text = stringResource(R.string.themes_palette),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = InkSecondary
                 )
-                val rows = AppThemePreset.values().toList().chunked(3)
-                rows.forEach { rowPresets ->
+                FeaturedNexusTile(
+                    selected = selectedPreset == AppThemePreset.NEXUS,
+                    onClick = { onSelectPreset(AppThemePreset.NEXUS) }
+                )
+                val classicPresets = AppThemePreset.values().filter { it != AppThemePreset.NEXUS }
+                classicPresets.chunked(3).forEach { rowPresets ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -176,6 +178,81 @@ fun ThemePickerSheet(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FeaturedNexusTile(
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val brandLight = Color(AppThemePreset.NEXUS.previewPrimaryHex)
+    val brandDeep = Color(AppThemePreset.NEXUS.previewSoftHex)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .clip(SwatchCardShape)
+            .background(if (selected) PrimaryBlueSoft else SurfaceSubtle)
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) PrimaryBlue else BorderSubtle,
+                shape = SwatchCardShape
+            )
+            .clickable(onClick = onClick)
+            .testTag("theme_preset_${AppThemePreset.NEXUS.id}")
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(NexusSpacing.Sm)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(brandDeep)
+                .border(1.dp, brandLight.copy(alpha = 0.55f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(brandLight),
+                contentAlignment = Alignment.Center
+            ) {
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = stringResource(R.string.label_selected),
+                        tint = readableContentColorOn(brandLight),
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.nexus_brand_name),
+                style = MaterialTheme.typography.titleSmall,
+                color = if (selected) PrimaryBlue else InkPrimary
+            )
+            Text(
+                text = stringResource(R.string.themes_nexus_caption),
+                style = MaterialTheme.typography.bodySmall,
+                color = InkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (selected) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = stringResource(R.string.label_selected),
+                tint = PrimaryBlue,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }
@@ -203,7 +280,7 @@ private fun ModeOptionPill(
             )
             .clickable(onClick = onClick)
             .testTag(testTag)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+            .padding(horizontal = NexusSpacing.Xs, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -217,10 +294,9 @@ private fun ModeOptionPill(
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge.copy(
-                color = if (selected) InkPrimary else InkMuted,
-                fontSize = 13.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
             ),
+            color = if (selected) InkPrimary else InkMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -249,9 +325,9 @@ private fun ThemePresetTile(
             )
             .clickable(onClick = onClick)
             .testTag("theme_preset_${preset.id}")
-            .padding(horizontal = 10.dp, vertical = 12.dp),
+            .padding(horizontal = 10.dp, vertical = NexusSpacing.Sm),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(NexusSpacing.Xs)
     ) {
         Box(
             modifier = Modifier
@@ -271,8 +347,8 @@ private fun ThemePresetTile(
                 if (selected) {
                     Icon(
                         imageVector = Icons.Rounded.Check,
-                        contentDescription = "Selected",
-                        tint = Color.White,
+                        contentDescription = stringResource(R.string.label_selected),
+                        tint = readableContentColorOn(swatchPrimary),
                         modifier = Modifier.size(13.dp)
                     )
                 }
@@ -281,10 +357,9 @@ private fun ThemePresetTile(
         Text(
             text = preset.label,
             style = MaterialTheme.typography.labelMedium.copy(
-                color = if (selected) PrimaryBlue else InkPrimary,
-                fontSize = 12.5.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
             ),
+            color = if (selected) PrimaryBlue else InkPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

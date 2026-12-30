@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FormatListNumbered
+import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.PdfEngine
+import com.example.engine.ToolSessionStore
+import com.example.model.OperationKind
 import com.example.model.PageNumberFormat
 import com.example.model.PageNumberPosition
 import com.example.model.ProcessState
@@ -73,10 +75,11 @@ fun PageNumbersScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    var selectedFile by remember { mutableStateOf<SelectedFile?>(null) }
-    var selectedFormat by remember { mutableStateOf(PageNumberFormat.PAGE_N_OF_TOTAL) }
-    var selectedPosition by remember { mutableStateOf(PageNumberPosition.BOTTOM_CENTER) }
-    var startFromPage by remember { mutableIntStateOf(1) }
+    val session = ToolSessionStore.pageNumbers
+    val selectedFile = session.selectedFile
+    val selectedFormat = session.selectedFormat
+    val selectedPosition = session.selectedPosition
+    val startFromPage = session.startFromPage
     var processState by remember { mutableStateOf<ProcessState>(ProcessState.Idle) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -88,13 +91,44 @@ fun PageNumbersScreen(
                 val size = PdfEngine.getFileSize(context, uri)
                 val pages = PdfEngine.getPageCount(context, uri)
                 if (pages <= 0) {
-                    selectedFile = null
+                    session.selectedFile = null
                     processState = ProcessState.Error("This PDF appears to be empty, damaged, or password-protected.")
                 } else {
-                    selectedFile = SelectedFile(uri, name, size, pages)
-                    if (pages <= 1) startFromPage = 1
+                    session.selectedFile = SelectedFile(uri, name, size, pages)
+                    if (pages <= 1) session.startFromPage = 1
                     processState = ProcessState.Idle
                 }
+            }
+        }
+    }
+
+    fun runStampPageNumbers() {
+        val doc = selectedFile ?: return
+        coroutineScope.launch {
+            processState = ProcessState.Processing.indeterminate("Stamping page numbers...", OperationKind.PAGE_OPS)
+            try {
+                val out = PdfEngine.addPageNumbers(
+                    context = context,
+                    inputUri = doc.uri,
+                    format = selectedFormat,
+                    position = selectedPosition,
+                    startFromPage = startFromPage,
+                    onProgress = { p, msg ->
+                        processState = ProcessState.Processing.determinate(p, msg, OperationKind.PAGE_OPS)
+                    }
+                )
+                val totalPages = doc.pageCount
+                val numberedCount = (totalPages - (startFromPage - 1)).coerceAtLeast(0)
+                val skippedNote = if (startFromPage > 1) " (skipped cover)" else ""
+                processState = ProcessState.Success(
+                    outputFile = out,
+                    outputName = "Numbered_${doc.name}",
+                    details = "Added vector page numbers to $numberedCount of $totalPages pages$skippedNote at ${selectedPosition.title} (${PdfEngine.formatFileSize(out.length())})",
+                    kind = OperationKind.PAGE_OPS,
+                    pageCount = totalPages.takeIf { it > 0 }
+                )
+            } catch (e: Exception) {
+                processState = ProcessState.Error(e.localizedMessage ?: "Failed to add page numbers", OperationKind.PAGE_OPS)
             }
         }
     }
@@ -123,7 +157,7 @@ fun PageNumbersScreen(
                         selectedFile = selectedFile,
                         onPickFile = { filePickerLauncher.launch(arrayOf("application/pdf")) },
                         onRemoveFile = {
-                            selectedFile = null
+                            session.selectedFile = null
                             processState = ProcessState.Idle
                         },
                         title = "Select PDF Document"
@@ -163,7 +197,7 @@ fun PageNumbersScreen(
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .background(if (isSel) VioletSoft else SurfaceSubtle)
                                                 .border(1.dp, if (isSel) VioletAccent else BorderSubtle, RoundedCornerShape(10.dp))
-                                                .clickable { selectedFormat = fmt }
+                                                .clickable { session.selectedFormat = fmt }
                                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
@@ -203,7 +237,7 @@ fun PageNumbersScreen(
                                             PositionChip(
                                                 pos = pos,
                                                 isSelected = pos == selectedPosition,
-                                                onSelect = { selectedPosition = pos },
+                                                onSelect = { session.selectedPosition = pos },
                                                 modifier = Modifier.weight(1f)
                                             )
                                         }
@@ -214,7 +248,7 @@ fun PageNumbersScreen(
                                             PositionChip(
                                                 pos = pos,
                                                 isSelected = pos == selectedPosition,
-                                                onSelect = { selectedPosition = pos },
+                                                onSelect = { session.selectedPosition = pos },
                                                 modifier = Modifier.weight(1f)
                                             )
                                         }
@@ -257,7 +291,7 @@ fun PageNumbersScreen(
                                                     .clip(RoundedCornerShape(8.dp))
                                                     .background(if (isSel) VioletSoft else SurfaceWhite)
                                                     .border(1.dp, if (isSel) VioletAccent else BorderSubtle, RoundedCornerShape(8.dp))
-                                                    .clickable { startFromPage = pageNum }
+                                                    .clickable { session.startFromPage = pageNum }
                                                     .padding(horizontal = 10.dp, vertical = 6.dp),
                                                 contentAlignment = Alignment.Center
                                             ) {
@@ -280,7 +314,11 @@ fun PageNumbersScreen(
                 item {
                     when (val state = processState) {
                         is ProcessState.Processing -> {
-                            ProcessingCard(progress = state.progress, message = state.message)
+                            ProcessingCard(
+                                progress = state.progress,
+                                message = state.message,
+                                kind = state.kind
+                            )
                         }
                         is ProcessState.Success -> {
                             SuccessCard(
@@ -291,7 +329,10 @@ fun PageNumbersScreen(
                         is ProcessState.Error -> {
                             ErrorBanner(
                                 message = state.message,
-                                onDismiss = { processState = ProcessState.Idle }
+                                onDismiss = { processState = ProcessState.Idle },
+                                onRetry = if (selectedFile != null) {
+                                    { runStampPageNumbers() }
+                                } else null
                             )
                         }
                         else -> {}
@@ -308,33 +349,7 @@ fun PageNumbersScreen(
                         .padding(16.dp)
                 ) {
                     GlassButton(
-                        onClick = {
-                            coroutineScope.launch {
-                                processState = ProcessState.Processing(0.1f, "Stamping page numbers...")
-                                try {
-                                    val out = PdfEngine.addPageNumbers(
-                                        context = context,
-                                        inputUri = selectedFile!!.uri,
-                                        format = selectedFormat,
-                                        position = selectedPosition,
-                                        startFromPage = startFromPage,
-                                        onProgress = { p, msg ->
-                                            processState = ProcessState.Processing(p, msg)
-                                        }
-                                    )
-                                    val totalPages = selectedFile!!.pageCount
-                                    val numberedCount = (totalPages - (startFromPage - 1)).coerceAtLeast(0)
-                                    val skippedNote = if (startFromPage > 1) " (skipped cover)" else ""
-                                    processState = ProcessState.Success(
-                                        outputFile = out,
-                                        outputName = "Numbered_${selectedFile!!.name}",
-                                        details = "Added vector page numbers to $numberedCount of $totalPages pages$skippedNote at ${selectedPosition.title} (${PdfEngine.formatFileSize(out.length())})"
-                                    )
-                                } catch (e: Exception) {
-                                    processState = ProcessState.Error(e.localizedMessage ?: "Failed to add page numbers")
-                                }
-                            }
-                        },
+                        onClick = { runStampPageNumbers() },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("execute_add_page_numbers_button"),
@@ -342,7 +357,7 @@ fun PageNumbersScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.FormatListNumbered,
+                                imageVector = Icons.Rounded.FormatListNumbered,
                                 contentDescription = null,
                                 tint = Color.White
                             )

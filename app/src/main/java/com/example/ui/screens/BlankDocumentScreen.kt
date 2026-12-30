@@ -69,11 +69,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.DocumentBuilderPdf
+import com.example.engine.ToolSessionStore
 import com.example.model.BlankTemplate
 import com.example.model.CustomDocumentOptions
 import com.example.model.DocBlock
 import com.example.model.GraphBlock
 import com.example.model.HeadingBlock
+import com.example.model.OperationKind
 import com.example.model.PageSizePreset
 import com.example.model.ProcessState
 import com.example.model.TableBlock
@@ -122,18 +124,14 @@ fun BlankDocumentScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
-    var docTitle by remember { mutableStateOf("") }
-    var sizeIndex by remember { mutableIntStateOf(0) }
-    var landscape by remember { mutableStateOf(false) }
-    var templateIndex by remember { mutableIntStateOf(0) }
-    var marginPt by remember { mutableFloatStateOf(44f) }
-    var pageSettingsExpanded by remember { mutableStateOf(false) }
-
-    val blocks = remember {
-        mutableStateListOf<DocBlock>(
-            TextBlock(id = nextBlockId("txt"), text = "", isExpanded = true)
-        )
-    }
+    val session = ToolSessionStore.blankDocument
+    val docTitle = session.docTitle
+    val sizeIndex = session.sizeIndex
+    val landscape = session.landscape
+    val templateIndex = session.templateIndex
+    val marginPt = session.marginPt
+    val pageSettingsExpanded = session.pageSettingsExpanded
+    val blocks = session.blocks
     var state by remember { mutableStateOf<ProcessState>(ProcessState.Idle) }
 
     val sizes = remember { PageSizePreset.values() }
@@ -201,7 +199,7 @@ fun BlankDocumentScreen(onBack: () -> Unit) {
     fun createPdf() {
         if (state is ProcessState.Processing) return
         scope.launch {
-            state = ProcessState.Processing(0.35f, "Building PDF pages")
+            state = ProcessState.Processing.indeterminate("Building PDF pages", OperationKind.CONVERT)
             try {
                 val baseName = docTitle.trim().ifBlank { "Document" }
                 val options = CustomDocumentOptions(
@@ -216,7 +214,10 @@ fun BlankDocumentScreen(onBack: () -> Unit) {
                     context = context,
                     options = options,
                     blocks = snapshot,
-                    baseName = baseName
+                    baseName = baseName,
+                    onProgress = { p, stage ->
+                        state = ProcessState.Processing.determinate(p, stage, OperationKind.CONVERT)
+                    }
                 )
                 val tableCount = snapshot.count { it is TableBlock }
                 val graphCount = snapshot.count { it is GraphBlock }
@@ -226,9 +227,15 @@ fun BlankDocumentScreen(onBack: () -> Unit) {
                     if (tableCount > 0) add("$tableCount ${if (tableCount == 1) "table" else "tables"}")
                     if (graphCount > 0) add("$graphCount ${if (graphCount == 1) "graph" else "graphs"}")
                 }.joinToString(" · ")
-                state = ProcessState.Success(result.file, "${baseName}.pdf", summary)
+                state = ProcessState.Success(
+                    result.file,
+                    "${baseName}.pdf",
+                    summary,
+                    kind = OperationKind.CONVERT,
+                    pageCount = result.pageCount
+                )
             } catch (e: Exception) {
-                state = ProcessState.Error(e.localizedMessage ?: "Could not create the PDF.")
+                state = ProcessState.Error(e.localizedMessage ?: "Could not create the PDF.", OperationKind.CONVERT)
             }
         }
     }
@@ -275,7 +282,7 @@ fun BlankDocumentScreen(onBack: () -> Unit) {
                             AppTextField(
                                 value = docTitle,
                                 onValueChange = {
-                                    docTitle = it
+                                    session.docTitle = it
                                     resetResultIfNeeded()
                                 },
                                 label = "Document title",
@@ -292,27 +299,27 @@ fun BlankDocumentScreen(onBack: () -> Unit) {
                     CollapsiblePageSettingsCard(
                         summary = settingsSummary,
                         expanded = pageSettingsExpanded,
-                        onToggle = { pageSettingsExpanded = !pageSettingsExpanded },
+                        onToggle = { session.pageSettingsExpanded = !pageSettingsExpanded },
                         sizes = sizes,
                         sizeIndex = sizeIndex,
                         onSelectSize = {
-                            sizeIndex = it
+                            session.sizeIndex = it
                             resetResultIfNeeded()
                         },
                         landscape = landscape,
                         onLandscapeChange = {
-                            landscape = it
+                            session.landscape = it
                             resetResultIfNeeded()
                         },
                         templates = templates,
                         templateIndex = templateIndex,
                         onSelectTemplate = {
-                            templateIndex = it
+                            session.templateIndex = it
                             resetResultIfNeeded()
                         },
                         marginPt = marginPt,
                         onMarginChange = {
-                            marginPt = it.roundToInt().toFloat()
+                            session.marginPt = it.roundToInt().toFloat()
                             resetResultIfNeeded()
                         }
                     )
@@ -386,7 +393,11 @@ fun BlankDocumentScreen(onBack: () -> Unit) {
 
                 // Export progress / success / error card
                 item(key = "process_status", contentType = "status") {
-                    ProcessStatus(state = state, onReset = { state = ProcessState.Idle })
+                    ProcessStatus(
+                        state = state,
+                        onReset = { state = ProcessState.Idle },
+                        onRetry = { createPdf() }
+                    )
                 }
             }
 

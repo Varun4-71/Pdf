@@ -209,13 +209,15 @@ object PageOps {
         val docs = ArrayList<PDDocument>()
         val result = PDDocument()
         try {
+            onProgress(0f, "Loading documents")
             for (f in sources) {
                 val srcDoc = open(f)
                 docs.add(srcDoc)
                 PdfEngine.checkAssemblePermission(srcDoc, "reorder, merge, or extract pages from this PDF")
             }
+            val totalSteps = (order.size + 1).coerceAtLeast(1)
             for ((i, ref) in order.withIndex()) {
-                if (i % 4 == 0) onProgress(0.05f + 0.85f * i / order.size, "Adding page ${i + 1} of ${order.size}")
+                onProgress(i.toFloat() / totalSteps, "Adding page ${i + 1} of ${order.size}")
                 val src = docs[ref.source]
                 copyPage(result, src, ref.page, ref.rotationDelta)
             }
@@ -224,8 +226,9 @@ object PageOps {
             } catch (e: Exception) {
                 // metadata is optional
             }
-            onProgress(0.95f, "Saving")
+            onProgress(order.size.toFloat() / totalSteps, "Saving PDF")
             result.save(out)
+            onProgress(1f, "Done")
         } finally {
             try {
                 result.close()
@@ -261,8 +264,14 @@ object PageOps {
         return rebuild(context, files, order, baseName, onProgress)
     }
 
-    suspend fun extractPages(context: Context, input: File, indices: List<Int>, baseName: String = "Extracted"): File {
-        return rebuild(context, listOf(input), indices.map { PageRef(0, it) }, baseName)
+    suspend fun extractPages(
+        context: Context,
+        input: File,
+        indices: List<Int>,
+        baseName: String = "Extracted",
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ): File {
+        return rebuild(context, listOf(input), indices.map { PageRef(0, it) }, baseName, onProgress)
     }
 
     suspend fun insertPages(
@@ -271,14 +280,15 @@ object PageOps {
         targetPages: Int,
         atIndex: Int,
         source: File,
-        sourceIndices: List<Int>
+        sourceIndices: List<Int>,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
     ): File {
         val at = atIndex.coerceIn(0, targetPages)
         val order = ArrayList<PageRef>()
         for (i in 0 until at) order.add(PageRef(0, i))
         for (p in sourceIndices) order.add(PageRef(1, p))
         for (i in at until targetPages) order.add(PageRef(0, i))
-        return rebuild(context, listOf(target, source), order, "Inserted")
+        return rebuild(context, listOf(target, source), order, "Inserted", onProgress)
     }
 
     /** Replaces the target pages with the chosen source pages, placed where the first replaced page was. */
@@ -288,7 +298,8 @@ object PageOps {
         targetPages: Int,
         replaceIndices: Collection<Int>,
         source: File,
-        sourceIndices: List<Int>
+        sourceIndices: List<Int>,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
     ): File {
         val replaced = replaceIndices.toSet()
         if (replaced.isEmpty()) throw IllegalArgumentException("Choose the pages to replace.")
@@ -300,7 +311,7 @@ object PageOps {
             }
             if (!replaced.contains(i)) order.add(PageRef(0, i))
         }
-        return rebuild(context, listOf(target, source), order, "Replaced")
+        return rebuild(context, listOf(target, source), order, "Replaced", onProgress)
     }
 
     suspend fun splitPages(
@@ -312,10 +323,12 @@ object PageOps {
     ): List<OutputFile> = withContext(Dispatchers.IO) {
         PdfEngine.initialize(context)
         val outputs = ArrayList<OutputFile>()
+        onProgress(0f, "Loading document")
         val src = open(input)
         try {
+            val totalGroups = groups.size.coerceAtLeast(1)
             for ((gi, group) in groups.withIndex()) {
-                onProgress(gi.toFloat() / groups.size, "Creating file ${gi + 1} of ${groups.size}")
+                onProgress(gi.toFloat() / totalGroups, "Creating file ${gi + 1} of ${groups.size}")
                 if (group.isEmpty()) continue
                 val doc = PDDocument()
                 try {
@@ -334,6 +347,7 @@ object PageOps {
                     doc.close()
                 }
             }
+            onProgress(1f, "Done")
         } finally {
             src.close()
         }
@@ -342,29 +356,51 @@ object PageOps {
 
     // ---------------------------------------------------------------- in-place page edits
 
-    suspend fun deletePages(context: Context, input: File, indices: Collection<Int>): File = withContext(Dispatchers.IO) {
+    suspend fun deletePages(
+        context: Context,
+        input: File,
+        indices: Collection<Int>,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ): File = withContext(Dispatchers.IO) {
         PdfEngine.initialize(context)
+        onProgress(0f, "Loading document")
         val out = FileUtils.newFile(context, "Edited", "pdf")
         withDoc(input, out) { doc ->
             val unique = indices.distinct().sortedDescending()
             if (unique.size >= doc.numberOfPages) throw IllegalArgumentException("You can't delete every page.")
-            for (i in unique) doc.removePage(i)
+            val total = (unique.size + 1).coerceAtLeast(1)
+            for ((pos, i) in unique.withIndex()) {
+                onProgress(pos.toFloat() / total, "Removing page ${i + 1}")
+                doc.removePage(i)
+            }
+            onProgress(unique.size.toFloat() / total, "Saving PDF")
         }
+        onProgress(1f, "Done")
         out
     }
 
-    suspend fun rotatePages(context: Context, input: File, indices: Collection<Int>, degrees: Int): File =
-        withContext(Dispatchers.IO) {
-            PdfEngine.initialize(context)
-            val out = FileUtils.newFile(context, "Rotated", "pdf")
-            withDoc(input, out) { doc ->
-                for (i in indices) {
-                    val page = doc.getPage(i)
-                    page.rotation = normRot(page.rotation + degrees)
-                }
+    suspend fun rotatePages(
+        context: Context,
+        input: File,
+        indices: Collection<Int>,
+        degrees: Int,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ): File = withContext(Dispatchers.IO) {
+        PdfEngine.initialize(context)
+        onProgress(0f, "Loading document")
+        val out = FileUtils.newFile(context, "Rotated", "pdf")
+        withDoc(input, out) { doc ->
+            val total = (indices.size + 1).coerceAtLeast(1)
+            for ((pos, i) in indices.withIndex()) {
+                onProgress(pos.toFloat() / total, "Rotating page ${i + 1}")
+                val page = doc.getPage(i)
+                page.rotation = normRot(page.rotation + degrees)
             }
-            out
+            onProgress(indices.size.toFloat() / total, "Saving PDF")
         }
+        onProgress(1f, "Done")
+        out
+    }
 
     /** Margins are fractions (0..0.45) of the page as it appears on screen. */
     suspend fun cropPages(
@@ -374,12 +410,16 @@ object PageOps {
         left: Float,
         top: Float,
         right: Float,
-        bottom: Float
+        bottom: Float,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
     ): File = withContext(Dispatchers.IO) {
         PdfEngine.initialize(context)
+        onProgress(0f, "Loading document")
         val out = FileUtils.newFile(context, "Cropped", "pdf")
         withDoc(input, out) { doc ->
-            for (i in indices) {
+            val total = (indices.size + 1).coerceAtLeast(1)
+            for ((pos, i) in indices.withIndex()) {
+                onProgress(pos.toFloat() / total, "Cropping page ${i + 1}")
                 val page = doc.getPage(i)
                 val cb = page.cropBox
                 val rot = normRot(page.rotation)
@@ -416,7 +456,9 @@ object PageOps {
                 }
                 page.cropBox = PDRectangle(cb.lowerLeftX + uL, cb.lowerLeftY + uB, nw, nh)
             }
+            onProgress(indices.size.toFloat() / total, "Saving PDF")
         }
+        onProgress(1f, "Done")
         out
     }
 
@@ -426,12 +468,16 @@ object PageOps {
         input: File,
         indices: Collection<Int>,
         targetWidthPt: Float,
-        targetHeightPt: Float
+        targetHeightPt: Float,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
     ): File = withContext(Dispatchers.IO) {
         PdfEngine.initialize(context)
+        onProgress(0f, "Loading document")
         val out = FileUtils.newFile(context, "Resized", "pdf")
         withDoc(input, out) { doc ->
-            for (i in indices) {
+            val total = (indices.size + 1).coerceAtLeast(1)
+            for ((pos, i) in indices.withIndex()) {
+                onProgress(pos.toFloat() / total, "Resizing page ${i + 1}")
                 val page = doc.getPage(i)
                 val cb = page.cropBox
                 val rot = normRot(page.rotation)
@@ -486,7 +532,9 @@ object PageOps {
                 page.cosObject.removeItem(COSName.BLEED_BOX)
                 page.cosObject.removeItem(COSName.ART_BOX)
             }
+            onProgress(indices.size.toFloat() / total, "Saving PDF")
         }
+        onProgress(1f, "Done")
         out
     }
 
@@ -528,14 +576,18 @@ object PageOps {
         indices: Collection<Int>,
         style: String?,
         durationSec: Float,
-        autoAdvanceSec: Float?
+        autoAdvanceSec: Float?,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
     ): File = withContext(Dispatchers.IO) {
         PdfEngine.initialize(context)
+        onProgress(0f, "Loading document")
         val out = FileUtils.newFile(context, "Presentation", "pdf")
         val transKey = COSName.getPDFName("Trans")
         val durKey = COSName.getPDFName("Dur")
         withDoc(input, out) { doc ->
-            for (i in indices) {
+            val total = (indices.size + 1).coerceAtLeast(1)
+            for ((pos, i) in indices.withIndex()) {
+                onProgress(pos.toFloat() / total, "Updating page ${i + 1}")
                 val dict = doc.getPage(i).cosObject
                 if (style == null) {
                     dict.removeItem(transKey)
@@ -553,7 +605,9 @@ object PageOps {
                     }
                 }
             }
+            onProgress(indices.size.toFloat() / total, "Saving PDF")
         }
+        onProgress(1f, "Done")
         out
     }
 
@@ -736,139 +790,163 @@ object PageOps {
         return JPEGFactory.createFromStream(doc, ByteArrayInputStream(bytes.toByteArray()))
     }
 
-    suspend fun addBackground(context: Context, input: File, indices: Collection<Int>, spec: BackgroundSpec): File =
-        withContext(Dispatchers.IO) {
-            PdfEngine.initialize(context)
-            if (spec.colorRgb == null && spec.imageFile == null) {
-                throw IllegalArgumentException("Choose a colour or a picture for the background.")
+    suspend fun addBackground(
+        context: Context,
+        input: File,
+        indices: Collection<Int>,
+        spec: BackgroundSpec,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ): File = withContext(Dispatchers.IO) {
+        PdfEngine.initialize(context)
+        if (spec.colorRgb == null && spec.imageFile == null) {
+            throw IllegalArgumentException("Choose a colour or a picture for the background.")
+        }
+        onProgress(0f, "Loading document")
+        val out = FileUtils.newFile(context, "Background", "pdf")
+        withDoc(input, out) { doc ->
+            val color = spec.colorRgb
+            val imageFile = spec.imageFile
+            var image: PDImageXObject? = null
+            var imageRatio = 1f
+            if (imageFile != null) {
+                val bmp = loadBitmapFile(imageFile, 2000)
+                    ?: throw IllegalArgumentException("The background picture could not be read.")
+                imageRatio = bmp.height.toFloat() / bmp.width.toFloat()
+                image = jpegImage(doc, bmp)
+                bmp.recycle()
             }
-            val out = FileUtils.newFile(context, "Background", "pdf")
-            withDoc(input, out) { doc ->
-                val color = spec.colorRgb
-                val imageFile = spec.imageFile
-                var image: PDImageXObject? = null
-                var imageRatio = 1f
-                if (imageFile != null) {
-                    val bmp = loadBitmapFile(imageFile, 2000)
-                        ?: throw IllegalArgumentException("The background picture could not be read.")
-                    imageRatio = bmp.height.toFloat() / bmp.width.toFloat()
-                    image = jpegImage(doc, bmp)
-                    bmp.recycle()
-                }
-                val bgImage: PDImageXObject? = image
-                val bgRatio = imageRatio
-                for (i in indices) {
-                    val page = doc.getPage(i)
-                    addLayer(doc, page, true, LayerKind.BACKGROUND) { cs, geo ->
-                        applyOpacity(cs, spec.opacity)
-                        if (color != null) {
-                            val c = rgbParts(color)
-                            cs.setNonStrokingColor(c[0], c[1], c[2])
-                            cs.addRect(0f, 0f, geo.w, geo.h)
-                            cs.fill()
+            val bgImage: PDImageXObject? = image
+            val bgRatio = imageRatio
+            val total = (indices.size + 1).coerceAtLeast(1)
+            for ((pos, i) in indices.withIndex()) {
+                onProgress(pos.toFloat() / total, "Adding background to page ${i + 1}")
+                val page = doc.getPage(i)
+                addLayer(doc, page, true, LayerKind.BACKGROUND) { cs, geo ->
+                    applyOpacity(cs, spec.opacity)
+                    if (color != null) {
+                        val c = rgbParts(color)
+                        cs.setNonStrokingColor(c[0], c[1], c[2])
+                        cs.addRect(0f, 0f, geo.w, geo.h)
+                        cs.fill()
+                    }
+                    if (bgImage != null) {
+                        // cover the page, cropping the overflow
+                        var dw = geo.w
+                        var dh = dw * bgRatio
+                        if (dh < geo.h) {
+                            dh = geo.h
+                            dw = dh / bgRatio
                         }
-                        if (bgImage != null) {
-                            // cover the page, cropping the overflow
-                            var dw = geo.w
-                            var dh = dw * bgRatio
-                            if (dh < geo.h) {
-                                dh = geo.h
-                                dw = dh / bgRatio
-                            }
-                            cs.drawImage(bgImage, (geo.w - dw) / 2f, (geo.h - dh) / 2f, dw, dh)
-                        }
+                        cs.drawImage(bgImage, (geo.w - dw) / 2f, (geo.h - dh) / 2f, dw, dh)
                     }
                 }
             }
-            out
+            onProgress(indices.size.toFloat() / total, "Saving PDF")
         }
+        onProgress(1f, "Done")
+        out
+    }
 
-    suspend fun addWatermark(context: Context, input: File, indices: Collection<Int>, spec: WatermarkSpec): File =
-        withContext(Dispatchers.IO) {
-            PdfEngine.initialize(context)
-            if (spec.text.isBlank() && spec.imageFile == null) {
-                throw IllegalArgumentException("Type the watermark text or choose a picture.")
+    suspend fun addWatermark(
+        context: Context,
+        input: File,
+        indices: Collection<Int>,
+        spec: WatermarkSpec,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ): File = withContext(Dispatchers.IO) {
+        PdfEngine.initialize(context)
+        if (spec.text.isBlank() && spec.imageFile == null) {
+            throw IllegalArgumentException("Type the watermark text or choose a picture.")
+        }
+        onProgress(0f, "Loading document")
+        val out = FileUtils.newFile(context, "Watermarked", "pdf")
+        withDoc(input, out) { doc ->
+            val ink = if (spec.text.isNotBlank()) Ink(doc, spec.text, spec.fontSize, spec.colorRgb, spec.bold) else null
+            val imageFile = spec.imageFile
+            var image: PDImageXObject? = null
+            var imageRatio = 1f
+            if (imageFile != null) {
+                val bmp = loadBitmapFile(imageFile, 1400)
+                    ?: throw IllegalArgumentException("The watermark picture could not be read.")
+                imageRatio = bmp.height.toFloat() / bmp.width.toFloat()
+                image = LosslessFactory.createFromImage(doc, bmp)
+                bmp.recycle()
             }
-            val out = FileUtils.newFile(context, "Watermarked", "pdf")
-            withDoc(input, out) { doc ->
-                val ink = if (spec.text.isNotBlank()) Ink(doc, spec.text, spec.fontSize, spec.colorRgb, spec.bold) else null
-                val imageFile = spec.imageFile
-                var image: PDImageXObject? = null
-                var imageRatio = 1f
-                if (imageFile != null) {
-                    val bmp = loadBitmapFile(imageFile, 1400)
-                        ?: throw IllegalArgumentException("The watermark picture could not be read.")
-                    imageRatio = bmp.height.toFloat() / bmp.width.toFloat()
-                    image = LosslessFactory.createFromImage(doc, bmp)
-                    bmp.recycle()
-                }
-                val wmImage: PDImageXObject? = image
-                val wmRatio = imageRatio
-                val rad = Math.toRadians(spec.angleDeg.toDouble())
-                for (i in indices) {
-                    val page = doc.getPage(i)
-                    addLayer(doc, page, false, LayerKind.WATERMARK) { cs, geo ->
-                        applyOpacity(cs, spec.opacity)
-                        val cx = geo.w / 2f
-                        val cy = geo.h / 2f
-                        if (ink != null) {
-                            val w = ink.width
-                            if (spec.tiled) {
-                                val stepX = w * 1.8f + 40f
-                                val stepY = ink.size * 6f
-                                val diag = hypot(geo.w, geo.h)
-                                cs.saveGraphicsState()
-                                cs.transform(PdfMatrix.getRotateInstance(rad, cx, cy))
-                                var yy = -diag / 2f
-                                var row = 0
-                                while (yy <= diag / 2f) {
-                                    var xx = -diag / 2f + (if (row % 2 == 0) 0f else stepX / 2f)
-                                    while (xx <= diag / 2f) {
-                                        ink.draw(cs, cx + xx, cy + yy, 0f)
-                                        xx += stepX
-                                    }
-                                    yy += stepY
-                                    row++
-                                }
-                                cs.restoreGraphicsState()
-                            } else {
-                                val cosA = Math.cos(rad).toFloat()
-                                val sinA = Math.sin(rad).toFloat()
-                                val sx = cx - (w / 2f) * cosA + 0.35f * ink.size * sinA
-                                val sy = cy - (w / 2f) * sinA - 0.35f * ink.size * cosA
-                                ink.draw(cs, sx, sy, spec.angleDeg)
-                            }
-                        }
-                        if (wmImage != null) {
-                            val w = geo.w * spec.imageScale.coerceIn(0.05f, 1f)
-                            val h = w * wmRatio
+            val wmImage: PDImageXObject? = image
+            val wmRatio = imageRatio
+            val rad = Math.toRadians(spec.angleDeg.toDouble())
+            val total = (indices.size + 1).coerceAtLeast(1)
+            for ((pos, i) in indices.withIndex()) {
+                onProgress(pos.toFloat() / total, "Applying watermark to page ${i + 1}")
+                val page = doc.getPage(i)
+                addLayer(doc, page, false, LayerKind.WATERMARK) { cs, geo ->
+                    applyOpacity(cs, spec.opacity)
+                    val cx = geo.w / 2f
+                    val cy = geo.h / 2f
+                    if (ink != null) {
+                        val w = ink.width
+                        if (spec.tiled) {
+                            val stepX = w * 1.8f + 40f
+                            val stepY = ink.size * 6f
+                            val diag = hypot(geo.w, geo.h)
                             cs.saveGraphicsState()
                             cs.transform(PdfMatrix.getRotateInstance(rad, cx, cy))
-                            cs.drawImage(wmImage, -w / 2f, -h / 2f, w, h)
+                            var yy = -diag / 2f
+                            var row = 0
+                            while (yy <= diag / 2f) {
+                                var xx = -diag / 2f + (if (row % 2 == 0) 0f else stepX / 2f)
+                                while (xx <= diag / 2f) {
+                                    ink.draw(cs, cx + xx, cy + yy, 0f)
+                                    xx += stepX
+                                }
+                                yy += stepY
+                                row++
+                            }
                             cs.restoreGraphicsState()
+                        } else {
+                            val cosA = Math.cos(rad).toFloat()
+                            val sinA = Math.sin(rad).toFloat()
+                            val sx = cx - (w / 2f) * cosA + 0.35f * ink.size * sinA
+                            val sy = cy - (w / 2f) * sinA - 0.35f * ink.size * cosA
+                            ink.draw(cs, sx, sy, spec.angleDeg)
                         }
+                    }
+                    if (wmImage != null) {
+                        val w = geo.w * spec.imageScale.coerceIn(0.05f, 1f)
+                        val h = w * wmRatio
+                        cs.saveGraphicsState()
+                        cs.transform(PdfMatrix.getRotateInstance(rad, cx, cy))
+                        cs.drawImage(wmImage, -w / 2f, -h / 2f, w, h)
+                        cs.restoreGraphicsState()
                     }
                 }
             }
-            out
+            onProgress(indices.size.toFloat() / total, "Saving PDF")
         }
+        onProgress(1f, "Done")
+        out
+    }
 
     suspend fun addHeaderFooter(
         context: Context,
         input: File,
         indices: Collection<Int>,
         spec: HeaderFooterSpec,
-        docName: String
+        docName: String,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
     ): File = withContext(Dispatchers.IO) {
         PdfEngine.initialize(context)
         val any = spec.headerLeft.isNotBlank() || spec.headerCenter.isNotBlank() || spec.headerRight.isNotBlank() ||
             spec.footerLeft.isNotBlank() || spec.footerCenter.isNotBlank() || spec.footerRight.isNotBlank()
         if (!any) throw IllegalArgumentException("Type at least one header or footer text.")
+        onProgress(0f, "Loading document")
         val out = FileUtils.newFile(context, "Header_footer", "pdf")
         val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         withDoc(input, out) { doc ->
             val total = doc.numberOfPages
-            for (i in indices) {
+            val steps = (indices.size + 1).coerceAtLeast(1)
+            for ((pos, i) in indices.withIndex()) {
+                onProgress(pos.toFloat() / steps, "Stamping page ${i + 1}")
                 if (spec.skipFirstPage && i == 0) continue
                 val page = doc.getPage(i)
                 val number = i + spec.startNumber
@@ -903,7 +981,9 @@ object PageOps {
                     place(spec.footerRight, 2, bottomY)
                 }
             }
+            onProgress(indices.size.toFloat() / steps, "Saving PDF")
         }
+        onProgress(1f, "Done")
         out
     }
 
@@ -997,15 +1077,19 @@ object PageOps {
         input: File,
         indices: Collection<Int>,
         kinds: Set<LayerKind>,
-        includeForeignWatermarks: Boolean
+        includeForeignWatermarks: Boolean,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
     ): Pair<File, Int> = withContext(Dispatchers.IO) {
         PdfEngine.initialize(context)
+        onProgress(0f, "Loading document")
         val out = FileUtils.newFile(context, "Cleaned", "pdf")
         val tags = HashSet<String>()
         for (k in kinds) tags.add(k.tag)
         var removedTotal = 0
         withDoc(input, out) { doc ->
-            for (i in indices) {
+            val total = (indices.size + 1).coerceAtLeast(1)
+            for ((pos, i) in indices.withIndex()) {
+                onProgress(pos.toFloat() / total, "Cleaning page ${i + 1}")
                 val page = doc.getPage(i)
                 removedTotal += removeTaggedStreams(page, tags)
                 if (includeForeignWatermarks) {
@@ -1026,7 +1110,9 @@ object PageOps {
                     }
                 }
             }
+            onProgress(indices.size.toFloat() / total, "Saving PDF")
         }
+        onProgress(1f, "Done")
         Pair(out, removedTotal)
     }
 }

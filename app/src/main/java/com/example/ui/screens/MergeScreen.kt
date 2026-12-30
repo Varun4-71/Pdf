@@ -23,12 +23,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.CallMerge
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.automirrored.rounded.CallMerge
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +51,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.PdfEngine
+import com.example.engine.ToolSessionStore
+import com.example.model.OperationKind
 import com.example.model.ProcessState
 import com.example.model.SelectedFile
 import com.example.ui.components.ErrorBanner
@@ -78,7 +80,7 @@ fun MergeScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    val selectedFiles = remember { mutableStateListOf<SelectedFile>() }
+    val selectedFiles = ToolSessionStore.merge.selectedFiles
     var processState by remember { mutableStateOf<ProcessState>(ProcessState.Idle) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -92,6 +94,33 @@ fun MergeScreen(
                     val pages = PdfEngine.getPageCount(context, uri)
                     selectedFiles.add(SelectedFile(uri, name, size, pages))
                 }
+            }
+        }
+    }
+
+    fun runMerge() {
+        if (selectedFiles.size < 2) return
+        coroutineScope.launch {
+            processState = ProcessState.Processing.indeterminate("Initializing merge...", OperationKind.MERGE)
+            try {
+                val outputFile = PdfEngine.mergePdfs(
+                    context = context,
+                    inputUris = selectedFiles.map { it.uri },
+                    onProgress = { p, msg ->
+                        processState = ProcessState.Processing.determinate(p, msg, OperationKind.MERGE)
+                    }
+                )
+                val totalPages = PdfEngine.getPageCount(context, Uri.fromFile(outputFile))
+                val fileSizeFormatted = PdfEngine.formatFileSize(outputFile.length())
+                processState = ProcessState.Success(
+                    outputFile = outputFile,
+                    outputName = "Merged_Document.pdf",
+                    details = "Successfully merged ${selectedFiles.size} PDFs into $totalPages pages ($fileSizeFormatted)",
+                    kind = OperationKind.MERGE,
+                    pageCount = totalPages.takeIf { it > 0 }
+                )
+            } catch (e: Exception) {
+                processState = ProcessState.Error(e.localizedMessage ?: "Failed to merge PDFs", OperationKind.MERGE)
             }
         }
     }
@@ -133,7 +162,7 @@ fun MergeScreen(
                             horizontalArrangement = Arrangement.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Add,
+                                imageVector = Icons.Rounded.Add,
                                 contentDescription = "Add Files",
                                 tint = CyanAccent,
                                 modifier = Modifier.size(24.dp)
@@ -214,6 +243,7 @@ fun MergeScreen(
                             ProcessingCard(
                                 progress = state.progress,
                                 message = state.message,
+                                kind = state.kind,
                                 modifier = Modifier.padding(top = 10.dp)
                             )
                         }
@@ -230,6 +260,9 @@ fun MergeScreen(
                             ErrorBanner(
                                 message = state.message,
                                 onDismiss = { processState = ProcessState.Idle },
+                                onRetry = if (selectedFiles.size >= 2) {
+                                    { runMerge() }
+                                } else null,
                                 modifier = Modifier.padding(top = 10.dp)
                             )
                         }
@@ -248,29 +281,7 @@ fun MergeScreen(
                         .padding(16.dp)
                 ) {
                     GlassButton(
-                        onClick = {
-                            coroutineScope.launch {
-                                processState = ProcessState.Processing(0.05f, "Initializing merge...")
-                                try {
-                                    val outputFile = PdfEngine.mergePdfs(
-                                        context = context,
-                                        inputUris = selectedFiles.map { it.uri },
-                                        onProgress = { p, msg ->
-                                            processState = ProcessState.Processing(p, msg)
-                                        }
-                                    )
-                                    val totalPages = PdfEngine.getPageCount(context, Uri.fromFile(outputFile))
-                                    val fileSizeFormatted = PdfEngine.formatFileSize(outputFile.length())
-                                    processState = ProcessState.Success(
-                                        outputFile = outputFile,
-                                        outputName = "Merged_Document.pdf",
-                                        details = "Successfully merged ${selectedFiles.size} PDFs into $totalPages pages ($fileSizeFormatted)"
-                                    )
-                                } catch (e: Exception) {
-                                    processState = ProcessState.Error(e.localizedMessage ?: "Failed to merge PDFs")
-                                }
-                            }
-                        },
+                        onClick = { runMerge() },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("execute_merge_button"),
@@ -278,7 +289,7 @@ fun MergeScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.CallMerge,
+                                imageVector = Icons.AutoMirrored.Rounded.CallMerge,
                                 contentDescription = null,
                                 tint = Color.White
                             )
@@ -360,7 +371,7 @@ private fun MergeItemCard(
                 enabled = !isFirst
             ) {
                 Icon(
-                    imageVector = Icons.Default.ArrowUpward,
+                    imageVector = Icons.Rounded.ArrowUpward,
                     contentDescription = "Move Up",
                     tint = if (!isFirst) TextSecondary else BorderSubtle,
                     modifier = Modifier.size(19.dp)
@@ -372,7 +383,7 @@ private fun MergeItemCard(
                 enabled = !isLast
             ) {
                 Icon(
-                    imageVector = Icons.Default.ArrowDownward,
+                    imageVector = Icons.Rounded.ArrowDownward,
                     contentDescription = "Move Down",
                     tint = if (!isLast) TextSecondary else BorderSubtle,
                     modifier = Modifier.size(19.dp)
@@ -381,7 +392,7 @@ private fun MergeItemCard(
 
             IconButton(onClick = onRemove) {
                 Icon(
-                    imageVector = Icons.Default.Delete,
+                    imageVector = Icons.Rounded.Delete,
                     contentDescription = "Remove",
                     tint = DangerRed,
                     modifier = Modifier.size(19.dp)

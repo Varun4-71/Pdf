@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +42,9 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -71,6 +75,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -78,6 +84,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.example.R
 import com.example.engine.FileUtils
 import com.example.engine.FolderSaver
 import com.example.engine.OutputFile
@@ -94,6 +101,8 @@ import com.example.ui.theme.InkMuted
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.MeshBackground
+import com.example.ui.theme.NexusRadii
+import com.example.ui.theme.OnPrimary
 import com.example.ui.theme.PrimaryBlue
 import com.example.ui.theme.PrimaryBlueSoft
 import com.example.ui.theme.SuccessGreen
@@ -182,7 +191,7 @@ fun SectionCard(
 ) {
     GlassCard(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(NexusRadii.Card),
         backgroundColor = SurfaceWhite,
         borderColor = BorderSubtle
     ) {
@@ -324,7 +333,7 @@ fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, desc
             checked = checked,
             onCheckedChange = onChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
+                checkedThumbColor = OnPrimary,
                 checkedTrackColor = PrimaryBlue,
                 uncheckedThumbColor = InkMuted,
                 uncheckedTrackColor = SurfaceSubtle,
@@ -354,7 +363,7 @@ fun AppTextField(
         minLines = minLines,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(NexusRadii.Field),
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = InkPrimary,
             unfocusedTextColor = InkPrimary,
@@ -381,15 +390,15 @@ fun PrimaryButton(
     onClick: () -> Unit
 ) {
     val contentColor = when {
-        isPrimary -> com.example.ui.theme.OnPrimary
-        enabled -> InkPrimary
-        else -> InkMuted
+        !enabled -> InkMuted
+        isPrimary -> OnPrimary
+        else -> InkPrimary
     }
     GlassButton(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp),
+            .heightIn(min = 52.dp),
         enabled = enabled,
         isPrimary = isPrimary
     ) {
@@ -416,39 +425,83 @@ fun PrimaryButton(
 }
 
 @Composable
-fun ErrorBanner(message: String, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+fun ErrorBanner(
+    message: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null
+) {
     GlassCard(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("error_banner"),
         backgroundColor = DangerSoft,
-        borderColor = DangerRed.copy(alpha = 0.25f),
-        shape = RoundedCornerShape(14.dp)
+        borderColor = DangerRed.copy(alpha = 0.28f),
+        shape = RoundedCornerShape(NexusRadii.Button)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(start = 14.dp, top = 10.dp, bottom = if (onRetry != null) 8.dp else 10.dp, end = 4.dp)
         ) {
-            Icon(
-                imageVector = Icons.Rounded.ErrorOutline,
-                contentDescription = null,
-                tint = DangerRed,
-                modifier = Modifier.size(20.dp)
-            )
-            Text(
-                text = message,
-                color = InkPrimary,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(onClick = onDismiss) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Dismiss error",
-                    tint = InkSecondary,
-                    modifier = Modifier.size(18.dp)
+                    imageVector = Icons.Rounded.ErrorOutline,
+                    contentDescription = null,
+                    tint = DangerRed,
+                    modifier = Modifier.size(20.dp)
                 )
+                Text(
+                    text = message,
+                    color = InkPrimary,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.process_dismiss_error),
+                        tint = InkSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            if (onRetry != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = 10.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SurfaceWhite)
+                            .border(1.dp, DangerRed.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                            .clickable(onClick = onRetry)
+                            .testTag("retry_error_button")
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = stringResource(R.string.process_retry_desc),
+                            tint = DangerRed,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.process_retry),
+                            color = DangerRed,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
             }
         }
     }
@@ -456,12 +509,27 @@ fun ErrorBanner(message: String, onDismiss: () -> Unit, modifier: Modifier = Mod
 
 /** Shows progress, single-file result card, or an error for a [ProcessState]. */
 @Composable
-fun ProcessStatus(state: ProcessState, onReset: () -> Unit, modifier: Modifier = Modifier) {
+fun ProcessStatus(
+    state: ProcessState,
+    onReset: () -> Unit,
+    modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null
+) {
     when (state) {
         is ProcessState.Idle -> {}
-        is ProcessState.Processing -> ProcessingCard(progress = state.progress, message = state.message, modifier = modifier)
+        is ProcessState.Processing -> ProcessingCard(
+            progress = state.progress,
+            message = state.message,
+            kind = state.kind,
+            modifier = modifier
+        )
         is ProcessState.Success -> SuccessCard(state = state, onReset = onReset, modifier = modifier)
-        is ProcessState.Error -> ErrorBanner(message = state.message, onDismiss = onReset, modifier = modifier)
+        is ProcessState.Error -> ErrorBanner(
+            message = state.message,
+            onDismiss = onReset,
+            modifier = modifier,
+            onRetry = onRetry
+        )
     }
 }
 
@@ -483,25 +551,36 @@ fun OutputFilesCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val openInViewer = LocalOpenInViewer.current
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
+    var isError by remember { mutableStateOf(false) }
+    var savedTreeUri by remember(outputs) { mutableStateOf<Uri?>(null) }
+    val unsavedHint = stringResource(R.string.process_locate_unsaved_hint)
+    val summary = remember(outputs) { OutputMetadataFormatter.summaryForMultiple(outputs) }
+
     val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree: Uri? ->
         if (tree != null) {
             scope.launch {
-                message = try {
+                try {
                     val saved = FolderSaver.saveAll(context, tree, outputs)
-                    "Saved $saved of ${outputs.size} files to your selected folder."
+                    if (saved > 0) savedTreeUri = tree
+                    isError = saved == 0
+                    message = "Saved $saved of ${outputs.size} files to your selected folder."
                 } catch (e: Exception) {
-                    "Could not save: " + (e.localizedMessage ?: "unknown error")
+                    isError = true
+                    message = "Could not save: " + (e.localizedMessage ?: "unknown error")
                 }
             }
         }
     }
     GlassCard(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("output_files_card"),
         backgroundColor = SurfaceWhite,
         borderColor = SuccessGreen.copy(alpha = 0.35f),
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(NexusRadii.Card)
     ) {
         Column(
             modifier = Modifier
@@ -519,20 +598,45 @@ fun OutputFilesCard(
                 ) {
                     Icon(imageVector = Icons.Rounded.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(20.dp))
                 }
-                Text(
-                    text = title,
-                    color = InkPrimary,
-                    style = MaterialTheme.typography.titleMedium
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        color = InkPrimary,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = summary,
+                        color = InkMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             val shown = outputs.take(8)
             for (item in shown) {
+                val itemMime = outputMimeTypeOf(item.name)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(10.dp))
                         .background(SurfaceSubtle)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .clickable {
+                            val err = openOutputInViewerOrExternal(
+                                context = context,
+                                file = item.file,
+                                mimeType = itemMime,
+                                openInNexusViewer = if (itemMime == "application/pdf") openInViewer else null
+                            )
+                            if (err != null) {
+                                isError = true
+                                message = err
+                            }
+                        }
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -545,7 +649,13 @@ fun OutputFilesCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Text(text = PdfEngine.formatFileSize(item.file.length()), color = InkMuted, style = MaterialTheme.typography.bodySmall)
+                    Text(text = OutputMetadataFormatter.formatBytes(item.file.length()), color = InkMuted, style = MaterialTheme.typography.bodySmall)
+                    Icon(
+                        imageVector = Icons.Rounded.OpenInNew,
+                        contentDescription = stringResource(R.string.process_open_desc),
+                        tint = InkMuted,
+                        modifier = Modifier.size(15.dp)
+                    )
                 }
             }
             if (outputs.size > shown.size) {
@@ -555,38 +665,57 @@ fun OutputFilesCard(
             if (note != null) {
                 Text(
                     text = note,
-                    color = SuccessGreen,
+                    color = if (isError) DangerRed else SuccessGreen,
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 PrimaryButton(
-                    text = "Save folder",
+                    text = stringResource(R.string.process_save_folder),
                     icon = Icons.Rounded.FolderOpen,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("save_folder_button"),
                     onClick = { folderLauncher.launch(null) }
                 )
                 PrimaryButton(
                     text = "Share",
                     icon = Icons.Rounded.Share,
                     isPrimary = false,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("share_result_button"),
                     onClick = { shareAll(context, outputs) }
                 )
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onReset)
-                    .padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Start over",
-                    color = PrimaryBlue,
-                    style = MaterialTheme.typography.labelLarge
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                PrimaryButton(
+                    text = stringResource(R.string.process_locate),
+                    icon = Icons.Rounded.MyLocation,
+                    isPrimary = false,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("locate_result_button"),
+                    onClick = {
+                        val tree = savedTreeUri
+                        if (tree != null) {
+                            val notice = locateSavedLocation(context, tree)
+                            if (notice != null) {
+                                isError = false
+                                message = notice
+                            }
+                        } else {
+                            isError = false
+                            message = unsavedHint
+                            folderLauncher.launch(null)
+                        }
+                    }
+                )
+                PrimaryButton(
+                    text = stringResource(R.string.process_start_over),
+                    isPrimary = false,
+                    modifier = Modifier.weight(1f),
+                    onClick = onReset
                 )
             }
         }
@@ -673,9 +802,9 @@ fun FileRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(NexusRadii.Field))
             .background(SurfaceSubtle)
-            .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+            .border(1.dp, BorderSubtle, RoundedCornerShape(NexusRadii.Field))
             .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)

@@ -9,9 +9,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import com.example.ui.components.rememberReducedMotion
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,21 +38,24 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.Bookmarks
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.RotateRight
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.ViewAgenda
-import androidx.compose.material.icons.filled.ZoomIn
-import androidx.compose.material.icons.filled.FormatListNumbered
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CropFree
+import androidx.compose.material.icons.rounded.FitScreen
+import androidx.compose.material.icons.rounded.FormatListNumbered
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +63,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -73,8 +81,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -86,21 +96,29 @@ import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.example.R
 import com.example.engine.BookmarkStore
 import com.example.engine.FileUtils
 import com.example.engine.OpenResult
 import com.example.engine.PageLink
 import com.example.engine.PdfEngine
 import com.example.engine.PrintHelper
+import com.example.engine.ReadingPosition
+import com.example.engine.ReadingPositionStore
 import com.example.engine.RecentFiles
 import com.example.engine.ViewerLaunch
 import com.example.engine.ViewerSession
-import com.example.ui.theme.CyanAccent
-import com.example.ui.theme.DeepObsidian
+import com.example.ui.theme.AppBackground
+import com.example.ui.theme.BorderSubtle
+import com.example.ui.theme.InkMuted
+import com.example.ui.theme.InkPrimary
+import com.example.ui.theme.InkSecondary
+import com.example.ui.theme.PrimaryBlue
 import com.example.ui.theme.SurfaceElevated
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -119,6 +137,7 @@ fun ViewerScreen(onBack: () -> Unit) {
     val uri = remember { ViewerLaunch.uri }
     val startPage = remember { ViewerLaunch.startPage }
     val startQuery = remember { ViewerLaunch.query }
+    val hasExplicitPage = remember { ViewerLaunch.explicitPage }
     var result by remember { mutableStateOf<OpenResult?>(null) }
     var askPassword by remember { mutableStateOf(false) }
     var passwordWrong by remember { mutableStateOf(false) }
@@ -136,17 +155,29 @@ fun ViewerScreen(onBack: () -> Unit) {
             result = opened
             if (opened is OpenResult.NeedsPassword) askPassword = true
             if (opened is OpenResult.Ok) {
-                RecentFiles.add(context, uri, opened.session.displayName)
+                val savedPos = if (hasExplicitPage) null else ReadingPositionStore.get(context, uri.toString(), opened.session.pageCount)
+                val lastReadPage = ((savedPos?.page ?: startPage).coerceIn(0, max(0, opened.session.pageCount - 1))) + 1
+                RecentFiles.add(
+                    context = context,
+                    uri = uri,
+                    name = opened.session.displayName,
+                    pageCount = opened.session.pageCount,
+                    lastPage = lastReadPage
+                )
             }
         }
     }
 
     val current = result
     if (current is OpenResult.Ok) {
+        val restored = remember(current.session, hasExplicitPage) {
+            if (hasExplicitPage) null else ReadingPositionStore.get(context, current.session.sourceUri.toString(), current.session.pageCount)
+        }
         ViewerContent(
             session = current.session,
             startPage = startPage,
             startQuery = startQuery,
+            restoredPosition = restored,
             onBack = onBack
         )
     } else if (current is OpenResult.Failed) {
@@ -184,11 +215,11 @@ private fun StatusScreen(title: String, detail: String, loading: Boolean, onBack
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(DeepObsidian)
+            .background(AppBackground)
             .statusBarsPadding()
     ) {
         IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart)) {
-            Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+            Icon(imageVector = Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = InkPrimary)
         }
         Column(
             modifier = Modifier
@@ -197,13 +228,13 @@ private fun StatusScreen(title: String, detail: String, loading: Boolean, onBack
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (loading) CircularProgressIndicator(color = CyanAccent)
-            Text(text = title, color = TextPrimary, fontSize = 18.sp)
+            if (loading) CircularProgressIndicator(color = PrimaryBlue)
+            Text(text = title, color = InkPrimary, fontSize = 18.sp)
             if (detail.isNotEmpty()) {
-                Text(text = detail, color = TextMuted, fontSize = 14.sp)
+                Text(text = detail, color = InkMuted, fontSize = 14.sp)
             }
             if (!loading) {
-                TextButton(onClick = onBack) { Text("Go back", color = CyanAccent) }
+                TextButton(onClick = onBack) { Text("Go back", color = PrimaryBlue) }
             }
         }
     }
@@ -214,13 +245,27 @@ private fun ViewerContent(
     session: ViewerSession,
     startPage: Int,
     startQuery: String?,
+    restoredPosition: ReadingPosition?,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val lastIndex = max(0, session.pageCount - 1)
-    val state = remember(session) { ViewerState(startPage.coerceIn(0, lastIndex)) }
+    val state = remember(session) {
+        val initialPage = (restoredPosition?.page ?: startPage).coerceIn(0, lastIndex)
+        ViewerState(initialPage).apply {
+            if (restoredPosition != null) {
+                viewMode = runCatching { ViewMode.valueOf(restoredPosition.viewMode) }.getOrDefault(ViewMode.CONTINUOUS)
+                zoom = restoredPosition.zoom.coerceIn(MIN_ZOOM, MAX_ZOOM)
+                panX = restoredPosition.panX.coerceAtLeast(0f)
+                panY = restoredPosition.panY.coerceAtLeast(0f)
+                rotation = restoredPosition.rotation
+                scrollOffset = restoredPosition.scrollOffset.coerceAtLeast(0)
+                pendingScrollOffset = restoredPosition.scrollOffset.coerceAtLeast(0)
+            }
+        }
+    }
     val search = remember(session) { SearchState() }
     val bookmarks = remember(session) { mutableStateListOf<Int>() }
     var panel by remember { mutableStateOf(ViewerPanel.NONE) }
@@ -229,16 +274,64 @@ private fun ViewerContent(
     var showPrint by remember { mutableStateOf(false) }
     var pendingUnlockedAction by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var showPageIndicator by remember { mutableStateOf(false) }
+
+    fun persistReadingPosition() {
+        val docKey = session.sourceUri.toString()
+        ReadingPositionStore.save(
+            context,
+            docKey,
+            ReadingPosition(
+                page = state.currentPage.coerceIn(0, lastIndex),
+                scrollOffset = state.scrollOffset.coerceAtLeast(0),
+                panX = state.panX,
+                panY = state.panY,
+                zoom = state.zoom,
+                viewMode = state.viewMode.name,
+                rotation = state.rotation
+            )
+        )
+        RecentFiles.updateMeta(
+            context = context,
+            uri = docKey,
+            pageCount = session.pageCount,
+            lastPage = state.currentPage.coerceIn(0, lastIndex) + 1
+        )
+    }
 
     DisposableEffect(session) {
-        onDispose { session.close() }
+        onDispose {
+            persistReadingPosition()
+            session.close()
+        }
     }
     LaunchedEffect(session) { session.loadPageRatios() }
     LaunchedEffect(session) {
         bookmarks.clear()
         bookmarks.addAll(BookmarkStore.get(context, session.sourceUri.toString()))
     }
-    LaunchedEffect(state.currentPage) { ViewerLaunch.startPage = state.currentPage }
+    LaunchedEffect(
+        state.currentPage,
+        state.scrollOffset,
+        state.zoom,
+        state.panX,
+        state.panY,
+        state.viewMode,
+        state.rotation
+    ) {
+        ViewerLaunch.startPage = state.currentPage
+        delay(350)
+        persistReadingPosition()
+    }
+    LaunchedEffect(state.scrollPulse, state.scrolling) {
+        if (state.scrollPulse > 0 || state.scrolling) {
+            showPageIndicator = true
+            if (!state.scrolling) {
+                delay(1600)
+                showPageIndicator = false
+            }
+        }
+    }
     LaunchedEffect(startQuery) {
         if (startQuery != null && startQuery.isNotBlank()) {
             search.active = true
@@ -339,15 +432,54 @@ private fun ViewerContent(
     val hideBars = state.fullscreen || state.presentation
     val statusTop = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
     val navBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+    // Keep layout padding stable across chromeVisible toggles so zoomed pages never jump or resize.
     val topPad = if (hideBars) 0.dp else statusTop + 56.dp
     val bottomPad = if (hideBars) 0.dp else navBottom + 112.dp
     val marked = bookmarks.contains(state.currentPage)
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(backdropFor(state.colorMode))
     ) {
+        val viewerW = with(density) { maxWidth.toPx() }
+        val viewerH = max(1f, with(density) { (maxHeight - topPad - bottomPad).toPx() })
+        val haptic = LocalHapticFeedback.current
+        val reducedMotion = rememberReducedMotion()
+
+        fun fitToWidth() {
+            if (state.viewMode == ViewMode.CONTINUOUS) {
+                state.resetZoom()
+            } else {
+                val perSpread = if (state.viewMode == ViewMode.TWO_PAGE) 2 else 1
+                val first = (state.currentPage / perSpread) * perSpread
+                val ratio = spreadRatioFor(session, first, perSpread, state.rotation)
+                state.zoom = computeFitToWidthZoom(viewerW, viewerH, ratio)
+                state.panX = 0f
+                state.panY = 0f
+            }
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            message = "Fit to width (${(state.zoom * 100f).roundToInt()}%)"
+            state.pulsePageIndicator()
+        }
+
+        fun fitToPage() {
+            if (state.viewMode == ViewMode.CONTINUOUS) {
+                val keepPage = state.currentPage
+                state.viewMode = ViewMode.SINGLE
+                state.currentPage = keepPage
+                state.scrollOffset = 0
+                state.resetZoom()
+            } else {
+                state.zoom = computeFitToPageZoom()
+                state.panX = 0f
+                state.panY = 0f
+            }
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            message = "Fit to page (${(state.zoom * 100f).roundToInt()}%)"
+            state.pulsePageIndicator()
+        }
+
         if (state.presentation) {
             PresentationView(session = session, state = state)
         } else if (state.reflow) {
@@ -385,8 +517,8 @@ private fun ViewerContent(
             AnimatedVisibility(
                 visible = state.chromeVisible,
                 modifier = Modifier.align(Alignment.TopCenter),
-                enter = fadeIn(),
-                exit = fadeOut()
+                enter = if (reducedMotion) EnterTransition.None else fadeIn(),
+                exit = if (reducedMotion) ExitTransition.None else fadeOut()
             ) {
                 if (search.active) {
                     SearchBar(
@@ -400,9 +532,10 @@ private fun ViewerContent(
                         onList = { panel = ViewerPanel.RESULTS }
                     )
                 } else {
+                    val zoomNote = if (state.zoom > ZOOM_SNAP_EPSILON) " · ${(state.zoom * 100f).roundToInt()}%" else ""
                     ViewerTopBar(
                         title = session.displayName,
-                        subtitle = "Page ${state.currentPage + 1} of ${session.pageCount}",
+                        subtitle = "Page ${state.currentPage + 1} of ${session.pageCount}$zoomNote",
                         bookmarked = marked,
                         onBack = onBack,
                         onSearch = { search.active = true },
@@ -410,6 +543,7 @@ private fun ViewerContent(
                             val on = BookmarkStore.toggle(context, session.sourceUri.toString(), state.currentPage)
                             bookmarks.clear()
                             bookmarks.addAll(BookmarkStore.get(context, session.sourceUri.toString()))
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             message = if (on) "Bookmarked page ${state.currentPage + 1}" else "Bookmark removed"
                         },
                         onMore = { panel = ViewerPanel.OPTIONS }
@@ -419,8 +553,8 @@ private fun ViewerContent(
             AnimatedVisibility(
                 visible = state.chromeVisible && !search.active,
                 modifier = Modifier.align(Alignment.BottomCenter),
-                enter = fadeIn(),
-                exit = fadeOut()
+                enter = if (reducedMotion) EnterTransition.None else fadeIn(),
+                exit = if (reducedMotion) ExitTransition.None else fadeOut()
             ) {
                 ViewerBottomBar(
                     state = state,
@@ -430,20 +564,38 @@ private fun ViewerContent(
                         contentsTab = 0
                         panel = ViewerPanel.CONTENTS
                     },
+                    onFitWidth = { fitToWidth() },
+                    onFitPage = { fitToPage() },
                     onOptions = { panel = ViewerPanel.OPTIONS }
                 )
             }
-            if (!state.chromeVisible) {
+            AnimatedVisibility(
+                visible = showPageIndicator && panel == ViewerPanel.NONE,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(
+                        end = 12.dp,
+                        bottom = if (state.chromeVisible && !search.active) 118.dp else 14.dp
+                    ),
+                enter = if (reducedMotion) EnterTransition.None else fadeIn(),
+                exit = if (reducedMotion) ExitTransition.None else fadeOut()
+            ) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .navigationBarsPadding()
-                        .padding(12.dp)
+                        .testTag("viewer_page_indicator")
                         .clip(RoundedCornerShape(50))
-                        .background(Color(0xF2FFFFFF))
+                        .background(SurfaceElevated.copy(alpha = 0.94f))
+                        .border(1.dp, BorderSubtle, RoundedCornerShape(50))
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
-                    Text(text = "${state.currentPage + 1} / ${session.pageCount}", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    val zoomLabel = if (state.zoom > ZOOM_SNAP_EPSILON) " · ${(state.zoom * 100f).roundToInt()}%" else ""
+                    Text(
+                        text = "${state.currentPage + 1} / ${session.pageCount}$zoomLabel",
+                        color = InkPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             }
         } else {
@@ -454,7 +606,7 @@ private fun ViewerContent(
                     .statusBarsPadding()
                     .padding(8.dp)
             ) {
-                Icon(imageVector = Icons.Default.Close, contentDescription = "End slide show", tint = TextPrimary)
+                Icon(imageVector = Icons.Rounded.Close, contentDescription = "End slide show", tint = InkPrimary)
             }
         }
 
@@ -466,10 +618,11 @@ private fun ViewerContent(
                     .navigationBarsPadding()
                     .padding(bottom = 130.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xF5FFFFFF))
+                    .background(SurfaceElevated.copy(alpha = 0.96f))
+                    .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
                     .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
-                Text(text = note, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(text = note, color = InkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
         }
 
@@ -554,7 +707,9 @@ private fun ViewerContent(
                     state.resetZoom()
                     state.presentation = true
                     message = "Tap the right side for next, the left side for previous."
-                }
+                },
+                onFitWidth = { fitToWidth() },
+                onFitPage = { fitToPage() }
             )
             ViewerPanel.NONE -> {
             }
@@ -648,29 +803,29 @@ private fun ViewerTopBar(
             .fillMaxWidth()
             .background(SurfaceElevated.copy(alpha = 0.96f))
             .statusBarsPadding()
-            .height(56.dp)
+            .heightIn(min = 56.dp)
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onBack) {
-            Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+            Icon(imageVector = Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = InkPrimary)
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, color = TextPrimary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(text = subtitle, color = TextMuted, fontSize = 12.sp, maxLines = 1)
+            Text(text = title, color = InkPrimary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(text = subtitle, color = InkMuted, fontSize = 12.sp, maxLines = 1)
         }
         IconButton(onClick = onSearch) {
-            Icon(imageVector = Icons.Default.Search, contentDescription = "Search in document", tint = TextPrimary)
+            Icon(imageVector = Icons.Rounded.Search, contentDescription = "Search in document", tint = InkPrimary)
         }
         IconButton(onClick = onBookmark) {
             Icon(
-                imageVector = if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                imageVector = if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                 contentDescription = if (bookmarked) "Remove bookmark" else "Bookmark this page",
-                tint = if (bookmarked) CyanAccent else TextPrimary
+                tint = if (bookmarked) PrimaryBlue else InkPrimary
             )
         }
         IconButton(onClick = onMore) {
-            Icon(imageVector = Icons.Default.MoreVert, contentDescription = "More options", tint = TextPrimary)
+            Icon(imageVector = Icons.Rounded.MoreVert, contentDescription = "More options", tint = InkPrimary)
         }
     }
 }
@@ -696,19 +851,19 @@ private fun SearchBar(
             .fillMaxWidth()
             .background(SurfaceElevated.copy(alpha = 0.96f))
             .statusBarsPadding()
-            .height(56.dp)
+            .heightIn(min = 56.dp)
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onClose) {
-            Icon(imageVector = Icons.Default.Close, contentDescription = "Close search", tint = TextPrimary)
+            Icon(imageVector = Icons.Rounded.Close, contentDescription = "Close search", tint = InkPrimary)
         }
         BasicTextField(
             value = search.query,
             onValueChange = { search.query = it },
             singleLine = true,
-            textStyle = TextStyle(color = TextPrimary, fontSize = 16.sp),
-            cursorBrush = SolidColor(CyanAccent),
+            textStyle = TextStyle(color = InkPrimary, fontSize = 16.sp),
+            cursorBrush = SolidColor(PrimaryBlue),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onNext() }),
             modifier = Modifier
@@ -717,7 +872,7 @@ private fun SearchBar(
             decorationBox = { inner ->
                 Box {
                     if (search.query.isEmpty()) {
-                        Text(text = "Search in document", color = TextMuted, fontSize = 16.sp)
+                        Text(text = "Search in document", color = InkMuted, fontSize = 16.sp)
                     }
                     inner()
                 }
@@ -728,15 +883,15 @@ private fun SearchBar(
         } else {
             "${search.current + 1}/${search.hits.size}"
         }
-        Text(text = count, color = TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp))
+        Text(text = count, color = InkSecondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp))
         IconButton(onClick = onPrev, enabled = search.hits.isNotEmpty()) {
-            Icon(imageVector = Icons.Default.KeyboardArrowUp, contentDescription = "Previous match", tint = TextPrimary)
+            Icon(imageVector = Icons.Rounded.KeyboardArrowUp, contentDescription = "Previous match", tint = InkPrimary)
         }
         IconButton(onClick = onNext, enabled = search.hits.isNotEmpty()) {
-            Icon(imageVector = Icons.Default.KeyboardArrowDown, contentDescription = "Next match", tint = TextPrimary)
+            Icon(imageVector = Icons.Rounded.KeyboardArrowDown, contentDescription = "Next match", tint = InkPrimary)
         }
         IconButton(onClick = onList, enabled = search.hits.isNotEmpty()) {
-            Icon(imageVector = Icons.Default.FormatListNumbered, contentDescription = "All matches", tint = TextPrimary)
+            Icon(imageVector = Icons.Rounded.FormatListNumbered, contentDescription = "All matches", tint = InkPrimary)
         }
     }
 }
@@ -747,8 +902,15 @@ private fun ViewerBottomBar(
     pageCount: Int,
     onPages: () -> Unit,
     onContents: () -> Unit,
+    onFitWidth: () -> Unit,
+    onFitPage: () -> Unit,
     onOptions: () -> Unit
 ) {
+    val fitWidthDesc = stringResource(R.string.viewer_fit_width_desc)
+    val fitPageDesc = stringResource(R.string.viewer_fit_page_desc)
+    val fitWidthLabel = stringResource(R.string.viewer_fit_width)
+    val fitPageLabel = stringResource(R.string.viewer_fit_page)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -763,58 +925,85 @@ private fun ViewerBottomBar(
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(text = "${state.currentPage + 1}", color = TextSecondary, fontSize = 12.sp, modifier = Modifier.width(32.dp))
+                Text(text = "${state.currentPage + 1}", color = InkSecondary, fontSize = 12.sp, modifier = Modifier.widthIn(min = 28.dp))
                 Slider(
                     value = state.currentPage.toFloat().coerceIn(0f, (pageCount - 1).toFloat()),
-                    onValueChange = { state.jumpTo = it.roundToInt() },
+                    onValueChange = {
+                        state.jumpTo = it.roundToInt()
+                        state.pulsePageIndicator()
+                    },
                     valueRange = 0f..(pageCount - 1).toFloat(),
                     modifier = Modifier.weight(1f),
                     colors = SliderDefaults.colors(
-                        thumbColor = CyanAccent,
-                        activeTrackColor = CyanAccent,
-                        inactiveTrackColor = com.example.ui.theme.BorderSubtle
+                        thumbColor = PrimaryBlue,
+                        activeTrackColor = PrimaryBlue,
+                        inactiveTrackColor = BorderSubtle
                     )
                 )
-                Text(text = "$pageCount", color = TextSecondary, fontSize = 12.sp, modifier = Modifier.width(32.dp))
+                Text(text = "$pageCount", color = InkSecondary, fontSize = 12.sp, modifier = Modifier.widthIn(min = 28.dp))
             }
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            BarButton(Icons.Default.GridView, "Pages", onPages)
-            BarButton(Icons.Default.Bookmarks, "Contents", onContents)
+            BarButton(Icons.Rounded.GridView, "Pages", "Browse pages", onPages)
+            BarButton(Icons.Rounded.Bookmarks, "Contents", "Contents and bookmarks", onContents)
             BarButton(
-                Icons.Default.ViewAgenda,
+                Icons.Rounded.ViewAgenda,
                 state.viewMode.label,
+                "Switch page layout: ${state.viewMode.label}",
                 {
                     val all = ViewMode.values()
                     state.viewMode = all[(state.viewMode.ordinal + 1) % all.size]
                     state.resetZoom()
+                    state.pulsePageIndicator()
                 }
             )
-            BarButton(Icons.Default.ZoomIn, "${(state.zoom * 100f).roundToInt()}%", {
-                if (state.zoom > 1.05f) state.resetZoom() else state.zoom = 2f
-            })
-            BarButton(Icons.Default.RotateRight, "Rotate", { state.rotation = (state.rotation + 90) % 360 })
-            BarButton(Icons.Default.Tune, "More", onOptions)
+            BarButton(
+                Icons.Rounded.FitScreen,
+                fitWidthLabel,
+                fitWidthDesc,
+                onFitWidth,
+                modifier = Modifier.testTag("viewer_fit_width_button")
+            )
+            BarButton(
+                Icons.Rounded.CropFree,
+                fitPageLabel,
+                fitPageDesc,
+                onFitPage,
+                modifier = Modifier.testTag("viewer_fit_page_button")
+            )
+            BarButton(Icons.Rounded.Tune, "More", "More view options", onOptions)
         }
     }
 }
 
 @Composable
-private fun BarButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun BarButton(
+    icon: ImageVector,
+    label: String,
+    accessibilityLabel: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     Column(
-        modifier = Modifier
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .widthIn(min = 48.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp)
-            .width(52.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .semantics { contentDescription = accessibilityLabel }
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(24.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = InkPrimary, modifier = Modifier.size(22.dp))
         Spacer(modifier = Modifier.height(2.dp))
-        Text(text = label, color = TextSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text = label, color = InkSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

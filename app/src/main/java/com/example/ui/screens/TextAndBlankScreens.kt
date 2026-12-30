@@ -7,11 +7,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -33,7 +33,10 @@ import com.example.engine.ImageInput
 import com.example.engine.ImagePdfOptions
 import com.example.engine.PdfCreators
 import com.example.engine.TextPdfOptions
+import com.example.engine.ToolSessionStore
+import com.example.engine.PageOps
 import com.example.model.BlankTemplate
+import com.example.model.OperationKind
 import com.example.model.PageSizePreset
 import com.example.model.ProcessState
 import com.example.ui.components.AppTextField
@@ -60,15 +63,16 @@ private val textPageSizes = listOf(PageSizePreset.A4, PageSizePreset.LETTER, Pag
 fun TextPdfScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf("") }
-    var fontIndex by remember { mutableIntStateOf(0) }
-    var sizePt by remember { mutableStateOf(12f) }
-    var sizeIndex by remember { mutableIntStateOf(0) }
-    var landscape by remember { mutableStateOf(false) }
-    var margin by remember { mutableStateOf(54f) }
-    var clipImage by remember { mutableStateOf<Uri?>(null) }
-    var notice by remember { mutableStateOf<String?>(null) }
+    val session = ToolSessionStore.textPdf
+    val text = session.text
+    val fontIndex = session.fontIndex
+    val sizePt = session.sizePt
+    val sizeIndex = session.sizeIndex
+    val landscape = session.landscape
+    val margin = session.margin
+    val clipImage = session.clipImageUri
     var state by remember { mutableStateOf<ProcessState>(ProcessState.Idle) }
+    var lastAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val openText = rememberSingleFilePicker(arrayOf("text/*", "application/json", "application/xml")) { uri ->
         scope.launch {
@@ -76,10 +80,10 @@ fun TextPdfScreen(onBack: () -> Unit) {
                 val content = withContext(Dispatchers.IO) {
                     context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
                 }
-                text = content
-                notice = null
+                session.text = content
+                session.notice = null
             } catch (e: Exception) {
-                notice = "That file could not be read as text."
+                session.notice = "That file could not be read as text."
             }
         }
     }
@@ -88,31 +92,32 @@ fun TextPdfScreen(onBack: () -> Unit) {
         val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val clip = manager.primaryClip
         if (clip == null || clip.itemCount == 0) {
-            notice = "The clipboard is empty."
-            clipImage = null
+            session.notice = "The clipboard is empty."
+            session.clipImageUri = null
             return
         }
         val item = clip.getItemAt(0)
         val itemUri = item.uri
         val type = if (itemUri != null) context.contentResolver.getType(itemUri) else null
         if (itemUri != null && type != null && type.startsWith("image/")) {
-            clipImage = itemUri
-            notice = "A picture is on the clipboard. You can turn it into a PDF below."
+            session.clipImageUri = itemUri
+            session.notice = "A picture is on the clipboard. You can turn it into a PDF below."
         } else {
-            clipImage = null
+            session.clipImageUri = null
             val pasted = item.coerceToText(context).toString()
             if (pasted.isBlank()) {
-                notice = "There is no text on the clipboard."
+                session.notice = "There is no text on the clipboard."
             } else {
-                text = if (text.isBlank()) pasted else text + "\n" + pasted
-                notice = null
+                session.text = if (session.text.isBlank()) pasted else session.text + "\n" + pasted
+                session.notice = null
             }
         }
     }
 
     fun create() {
+        lastAction = { create() }
         scope.launch {
-            state = ProcessState.Processing(0.3f, "Creating PDF")
+            state = ProcessState.Processing.indeterminate("Creating PDF", OperationKind.CONVERT)
             try {
                 val family = when (fontIndex) {
                     0 -> "sans-serif"
@@ -130,27 +135,33 @@ fun TextPdfScreen(onBack: () -> Unit) {
                         marginPt = margin
                     ),
                     "Text"
-                )
-                state = ProcessState.Success(file, "Text.pdf", text.length.toString() + " characters")
+                ) { p, stage ->
+                    state = ProcessState.Processing.determinate(p, stage, OperationKind.CONVERT)
+                }
+                val pages = withContext(Dispatchers.IO) { PageOps.pageCountOf(file) }.takeIf { it > 0 }
+                state = ProcessState.Success(file, "Text.pdf", text.length.toString() + " characters", kind = OperationKind.CONVERT, pageCount = pages)
             } catch (e: Exception) {
-                state = ProcessState.Error(e.localizedMessage ?: "Could not create the PDF.")
+                state = ProcessState.Error(e.localizedMessage ?: "Could not create the PDF.", OperationKind.CONVERT)
             }
         }
     }
 
     fun createFromClipboardImage(uri: Uri) {
+        lastAction = { createFromClipboardImage(uri) }
         scope.launch {
-            state = ProcessState.Processing(0.3f, "Creating PDF from the picture")
+            state = ProcessState.Processing.indeterminate("Creating PDF from the picture", OperationKind.IMAGE_TO_PDF)
             try {
                 val file = PdfCreators.imagesToPdf(
                     context,
                     listOf(ImageInput(uri)),
                     ImagePdfOptions(PageSizePreset.A4, 18f, 88, 2000),
                     "Clipboard"
-                )
-                state = ProcessState.Success(file, "Clipboard.pdf", "Created from a picture on the clipboard")
+                ) { p, stage ->
+                    state = ProcessState.Processing.determinate(p, stage, OperationKind.IMAGE_TO_PDF)
+                }
+                state = ProcessState.Success(file, "Clipboard.pdf", "Created from a picture on the clipboard", kind = OperationKind.IMAGE_TO_PDF, pageCount = 1)
             } catch (e: Exception) {
-                state = ProcessState.Error(e.localizedMessage ?: "Could not read the picture.")
+                state = ProcessState.Error(e.localizedMessage ?: "Could not read the picture.", OperationKind.IMAGE_TO_PDF)
             }
         }
     }
@@ -166,7 +177,7 @@ fun TextPdfScreen(onBack: () -> Unit) {
             if (!busy && !done) {
                 PrimaryButton(
                     text = "Create PDF",
-                    icon = Icons.Default.PictureAsPdf,
+                    icon = Icons.Rounded.PictureAsPdf,
                     enabled = text.isNotBlank(),
                     onClick = { create() }
                 )
@@ -177,7 +188,7 @@ fun TextPdfScreen(onBack: () -> Unit) {
             SectionCard(title = "Your text") {
                 AppTextField(
                     value = text,
-                    onValueChange = { text = it },
+                    onValueChange = { session.text = it },
                     label = "Text",
                     singleLine = false,
                     minLines = 8,
@@ -186,26 +197,26 @@ fun TextPdfScreen(onBack: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     PrimaryButton(
                         text = "Paste",
-                        icon = Icons.Default.ContentPaste,
+                        icon = Icons.Rounded.ContentPaste,
                         isPrimary = false,
                         modifier = Modifier.weight(1f),
                         onClick = { paste() }
                     )
                     PrimaryButton(
                         text = "Open file",
-                        icon = Icons.Default.FolderOpen,
+                        icon = Icons.Rounded.FolderOpen,
                         isPrimary = false,
                         modifier = Modifier.weight(1f),
                         onClick = { openText() }
                     )
                 }
-                val note = notice
+                val note = session.notice
                 if (note != null) HelperText(note)
                 val image = clipImage
                 if (image != null) {
                     PrimaryButton(
                         text = "Create PDF from the clipboard picture",
-                        icon = Icons.Default.PictureAsPdf,
+                        icon = Icons.Rounded.PictureAsPdf,
                         enabled = !busy,
                         onClick = { createFromClipboardImage(image) }
                     )
@@ -217,32 +228,36 @@ fun TextPdfScreen(onBack: () -> Unit) {
                 ChoiceChips(
                     options = listOf("Sans serif", "Serif", "Monospace"),
                     selectedIndex = fontIndex,
-                    onSelect = { fontIndex = it }
+                    onSelect = { session.fontIndex = it }
                 )
                 LabeledSlider(
                     label = "Text size",
                     value = sizePt,
-                    onValueChange = { sizePt = it.roundToInt().toFloat() },
+                    onValueChange = { session.sizePt = it.roundToInt().toFloat() },
                     valueRange = 8f..28f,
                     valueText = sizePt.roundToInt().toString() + " pt"
                 )
                 ChoiceChips(
                     options = textPageSizes.map { it.label },
                     selectedIndex = sizeIndex,
-                    onSelect = { sizeIndex = it }
+                    onSelect = { session.sizeIndex = it }
                 )
-                SwitchRow(label = "Landscape", checked = landscape, onChange = { landscape = it })
+                SwitchRow(label = "Landscape", checked = landscape, onChange = { session.landscape = it })
                 LabeledSlider(
                     label = "Margins",
                     value = margin,
-                    onValueChange = { margin = it.roundToInt().toFloat() },
+                    onValueChange = { session.margin = it.roundToInt().toFloat() },
                     valueRange = 18f..96f,
                     valueText = margin.roundToInt().toString() + " pt"
                 )
             }
         }
         item {
-            ProcessStatus(state = state, onReset = { state = ProcessState.Idle })
+            ProcessStatus(
+                state = state,
+                onReset = { state = ProcessState.Idle },
+                onRetry = lastAction
+            )
         }
     }
 }

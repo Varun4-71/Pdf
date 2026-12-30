@@ -4,13 +4,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.Slideshow
-import androidx.compose.material.icons.filled.TableChart
-import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Slideshow
+import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,8 +30,10 @@ import com.example.engine.FileUtils
 import com.example.engine.OutputFile
 import com.example.engine.PageOps
 import com.example.engine.PdfEngine
+import com.example.engine.ToolSessionStore
 import com.example.model.FileKind
 import com.example.model.ImagePdfOptionsHolder
+import com.example.model.OperationKind
 import com.example.model.PageSizePreset
 import com.example.model.ProcessState
 import com.example.model.SourceItem
@@ -52,12 +54,12 @@ import kotlinx.coroutines.withContext
 
 private fun iconFor(kind: FileKind): ImageVector {
     return when (kind) {
-        FileKind.WORD -> Icons.Default.Description
-        FileKind.EXCEL -> Icons.Default.TableChart
-        FileKind.POWERPOINT -> Icons.Default.Slideshow
-        FileKind.IMAGE -> Icons.Default.Image
-        FileKind.TEXT -> Icons.Default.TextFields
-        else -> Icons.Default.PictureAsPdf
+        FileKind.WORD -> Icons.Rounded.Description
+        FileKind.EXCEL -> Icons.Rounded.TableChart
+        FileKind.POWERPOINT -> Icons.Rounded.Slideshow
+        FileKind.IMAGE -> Icons.Rounded.Image
+        FileKind.TEXT -> Icons.Rounded.TextFields
+        else -> Icons.Rounded.PictureAsPdf
     }
 }
 
@@ -66,12 +68,12 @@ private fun iconFor(kind: FileKind): ImageVector {
 fun CreateFromFilesScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val items = remember { mutableStateListOf<SourceItem>() }
-    var combine by remember { mutableStateOf(true) }
-    var imageSize by remember { mutableIntStateOf(0) }
+    val session = ToolSessionStore.createFromFiles
+    val items = session.items
+    val combine = session.combine
+    val imageSize = session.imageSize
     var state by remember { mutableStateOf<ProcessState>(ProcessState.Idle) }
     var outputs by remember { mutableStateOf<List<OutputFile>>(emptyList()) }
-    var notice by remember { mutableStateOf<String?>(null) }
 
     val pickFiles = rememberFilesPicker(arrayOf("*/*")) { uris ->
         scope.launch {
@@ -87,7 +89,7 @@ fun CreateFromFilesScreen(onBack: () -> Unit) {
                     items.add(SourceItem(uri, name, kind, size))
                 }
             }
-            notice = if (skipped.isEmpty()) null else skipped.joinToString("\n")
+            session.notice = if (skipped.isEmpty()) null else skipped.joinToString("\n")
         }
     }
 
@@ -99,7 +101,7 @@ fun CreateFromFilesScreen(onBack: () -> Unit) {
     fun startCreate() {
         scope.launch {
             outputs = emptyList()
-            state = ProcessState.Processing(0.02f, "Starting")
+            state = ProcessState.Processing.indeterminate("Starting", OperationKind.CONVERT)
             try {
                 val holder = when (imageSize) {
                     0 -> ImagePdfOptionsHolder(PageSizePreset.A4)
@@ -107,25 +109,43 @@ fun CreateFromFilesScreen(onBack: () -> Unit) {
                     else -> ImagePdfOptionsHolder(null)
                 }
                 val made = ArrayList<OutputFile>()
+                val totalItems = items.size.coerceAtLeast(1)
                 for ((i, item) in items.withIndex()) {
-                    state = ProcessState.Processing(0.05f + 0.8f * i / items.size, "Converting " + item.name)
-                    val file = ConvertRouter.toPdf(context, item.uri, item.name, item.kind, holder)
+                    val supportsDeterminate = ConvertRouter.supportsDeterminateProgress(item.kind)
+                    if (totalItems == 1 && !supportsDeterminate) {
+                        state = ProcessState.Processing.indeterminate("Converting " + item.name, OperationKind.CONVERT)
+                    } else if (totalItems > 1 && i == 0 && !supportsDeterminate) {
+                        state = ProcessState.Processing.indeterminate("Converting " + item.name, OperationKind.CONVERT)
+                    } else {
+                        state = ProcessState.Processing.determinate(
+                            i.toFloat() / totalItems.toFloat(),
+                            "Converting " + item.name,
+                            OperationKind.CONVERT
+                        )
+                    }
+                    val file = ConvertRouter.toPdf(context, item.uri, item.name, item.kind, holder) { p, stage ->
+                        if (supportsDeterminate) {
+                            val combined = (i.toFloat() + p.coerceIn(0f, 1f)) / totalItems.toFloat()
+                            state = ProcessState.Processing.determinate(combined, stage.ifBlank { "Converting " + item.name }, OperationKind.CONVERT)
+                        }
+                    }
                     made.add(OutputFile(file, FileUtils.safeName(FileUtils.baseNameOf(item.name)) + ".pdf"))
                 }
                 if (made.size == 1) {
                     val one = made[0]
-                    state = ProcessState.Success(one.file, one.name, "Created from " + items[0].name)
+                    val pages = withContext(Dispatchers.IO) { PageOps.pageCountOf(one.file) }.takeIf { it > 0 }
+                    state = ProcessState.Success(one.file, one.name, "Created from " + items[0].name, kind = OperationKind.CONVERT, pageCount = pages)
                 } else if (combine) {
-                    state = ProcessState.Processing(0.9f, "Combining " + made.size + " files")
+                    state = ProcessState.Processing.indeterminate("Combining " + made.size + " files", OperationKind.MERGE)
                     val merged = PageOps.mergeFiles(context, made.map { it.file }, "Combined")
                     val pages = PageOps.pageCountOf(merged)
-                    state = ProcessState.Success(merged, "Combined.pdf", made.size.toString() + " files combined, " + pages + " pages")
+                    state = ProcessState.Success(merged, "Combined.pdf", made.size.toString() + " files combined, " + pages + " pages", kind = OperationKind.CONVERT, pageCount = pages)
                 } else {
                     outputs = made
                     state = ProcessState.Idle
                 }
             } catch (e: Exception) {
-                state = ProcessState.Error(e.localizedMessage ?: "Something went wrong")
+                state = ProcessState.Error(e.localizedMessage ?: "Something went wrong", OperationKind.CONVERT)
             }
         }
     }
@@ -142,7 +162,7 @@ fun CreateFromFilesScreen(onBack: () -> Unit) {
             if (!busy && !finished) {
                 PrimaryButton(
                     text = if (items.size > 1 && !combine) "Create " + items.size + " PDFs" else "Create PDF",
-                    icon = Icons.Default.PictureAsPdf,
+                    icon = Icons.Rounded.PictureAsPdf,
                     enabled = items.isNotEmpty(),
                     onClick = { startCreate() }
                 )
@@ -182,11 +202,11 @@ fun CreateFromFilesScreen(onBack: () -> Unit) {
                 }
                 PrimaryButton(
                     text = if (items.isEmpty()) "Choose files" else "Add more files",
-                    icon = Icons.Default.Add,
+                    icon = Icons.Rounded.Add,
                     isPrimary = false,
                     onClick = { pickFiles() }
                 )
-                val note = notice
+                val note = session.notice
                 if (note != null) {
                     Text(text = note, color = TextMuted, fontSize = 12.sp)
                 }
@@ -198,7 +218,7 @@ fun CreateFromFilesScreen(onBack: () -> Unit) {
                     SwitchRow(
                         label = "Combine into one PDF",
                         checked = combine,
-                        onChange = { combine = it },
+                        onChange = { session.combine = it },
                         description = "Files are joined in the order shown above. Turn off to get one PDF per file."
                     )
                 }
@@ -210,7 +230,7 @@ fun CreateFromFilesScreen(onBack: () -> Unit) {
                     ChoiceChips(
                         options = listOf("A4", "Letter", "Match the image"),
                         selectedIndex = imageSize,
-                        onSelect = { imageSize = it }
+                        onSelect = { session.imageSize = it }
                     )
                 }
             }
@@ -221,7 +241,13 @@ fun CreateFromFilesScreen(onBack: () -> Unit) {
             )
         }
         item {
-            ProcessStatus(state = state, onReset = { reset() })
+            ProcessStatus(
+                state = state,
+                onReset = { reset() },
+                onRetry = if (items.isNotEmpty()) {
+                    { startCreate() }
+                } else null
+            )
         }
         if (outputs.isNotEmpty()) {
             item {

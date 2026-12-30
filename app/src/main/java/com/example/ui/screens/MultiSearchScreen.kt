@@ -11,10 +11,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,6 +34,7 @@ import com.example.engine.MultiSearch
 import com.example.engine.MultiSearchEvent
 import com.example.engine.PdfEngine
 import com.example.engine.RecentFiles
+import com.example.engine.ToolSessionStore
 import com.example.engine.ViewerLaunch
 import com.example.ui.components.AppTextField
 import com.example.ui.components.FileRow
@@ -51,22 +52,18 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private class HitRow(val page: Int, val snippet: String)
-
-private class FileResult(val uri: Uri, startName: String) {
-    var name by mutableStateOf(startName)
-    var status by mutableStateOf("Waiting")
-    val hits = mutableStateListOf<HitRow>()
-}
+private typealias HitRow = ToolSessionStore.MultiSearchHitRecord
+private typealias FileResult = ToolSessionStore.MultiSearchFileSession
 
 /** Searches the text of several PDFs at once and opens a result at the right page. */
 @Composable
 fun MultiSearchScreen(onBack: () -> Unit, onOpen: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val files = remember { mutableStateListOf<FileResult>() }
-    var query by remember { mutableStateOf("") }
-    var searched by remember { mutableStateOf("") }
+    val session = ToolSessionStore.multiSearch
+    val files = session.files
+    val query = session.query
+    val searched = session.searched
     var running by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
 
@@ -96,7 +93,7 @@ fun MultiSearchScreen(onBack: () -> Unit, onOpen: () -> Unit) {
             f.hits.clear()
             f.status = "Waiting"
         }
-        searched = q
+        session.searched = q
         running = true
         job = scope.launch {
             try {
@@ -141,7 +138,7 @@ fun MultiSearchScreen(onBack: () -> Unit, onOpen: () -> Unit) {
                         FileRow(
                             name = f.name,
                             detail = f.status,
-                            icon = Icons.Default.PictureAsPdf,
+                            icon = Icons.Rounded.PictureAsPdf,
                             onRemove = { files.removeAt(index) }
                         )
                     }
@@ -149,14 +146,14 @@ fun MultiSearchScreen(onBack: () -> Unit, onOpen: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     PrimaryButton(
                         text = "Add PDFs",
-                        icon = Icons.Default.Add,
+                        icon = Icons.Rounded.Add,
                         isPrimary = false,
                         modifier = Modifier.weight(1f),
                         onClick = { pick() }
                     )
                     PrimaryButton(
                         text = "Recent",
-                        icon = Icons.Default.History,
+                        icon = Icons.Rounded.History,
                         isPrimary = false,
                         modifier = Modifier.weight(1f),
                         onClick = { addRecent() }
@@ -168,13 +165,13 @@ fun MultiSearchScreen(onBack: () -> Unit, onOpen: () -> Unit) {
             SectionCard(title = "Search for") {
                 AppTextField(
                     value = query,
-                    onValueChange = { query = it },
+                    onValueChange = { session.query = it },
                     label = "Word or phrase",
                     placeholder = "At least 2 letters"
                 )
                 PrimaryButton(
                     text = if (running) "Stop" else "Search",
-                    icon = Icons.Default.Search,
+                    icon = Icons.Rounded.Search,
                     enabled = running || (query.trim().length >= 2 && files.isNotEmpty()),
                     onClick = {
                         if (running) {

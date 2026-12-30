@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -38,6 +38,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.PdfEngine
+import com.example.engine.ToolSessionStore
+import com.example.model.OperationKind
 import com.example.model.PdfMetadata
 import com.example.model.ProcessState
 import com.example.model.SelectedFile
@@ -64,8 +66,9 @@ fun MetadataScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    var selectedFile by remember { mutableStateOf<SelectedFile?>(null) }
-    var metadata by remember { mutableStateOf(PdfMetadata()) }
+    val session = ToolSessionStore.metadata
+    val selectedFile = session.selectedFile
+    val metadata = session.metadata
     var processState by remember { mutableStateOf<ProcessState>(ProcessState.Idle) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -73,21 +76,48 @@ fun MetadataScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             coroutineScope.launch {
-                processState = ProcessState.Processing(0.2f, "Reading PDF metadata...")
+                processState = ProcessState.Processing.indeterminate("Reading PDF metadata...", OperationKind.PAGE_OPS)
                 try {
                     val name = PdfEngine.getFileName(context, uri)
                     val size = PdfEngine.getFileSize(context, uri)
                     val loadedMeta = PdfEngine.readMetadata(context, uri)
-                    selectedFile = SelectedFile(uri, name, size, loadedMeta.pageCount)
-                    metadata = loadedMeta
+                    session.selectedFile = SelectedFile(uri, name, size, loadedMeta.pageCount)
+                    session.metadata = loadedMeta
                     processState = ProcessState.Idle
                 } catch (e: Exception) {
-                    selectedFile = null
-                    metadata = PdfMetadata()
+                    session.selectedFile = null
+                    session.metadata = PdfMetadata()
                     processState = ProcessState.Error(
-                        e.localizedMessage ?: "Unable to read metadata from this file."
+                        e.localizedMessage ?: "Unable to read metadata from this file.",
+                        OperationKind.PAGE_OPS
                     )
                 }
+            }
+        }
+    }
+
+    fun runSaveMetadata() {
+        val doc = selectedFile ?: return
+        coroutineScope.launch {
+            processState = ProcessState.Processing.indeterminate("Writing updated metadata...", OperationKind.PAGE_OPS)
+            try {
+                val out = PdfEngine.writeMetadata(
+                    context = context,
+                    inputUri = doc.uri,
+                    metadata = metadata,
+                    onProgress = { p, msg ->
+                        processState = ProcessState.Processing.determinate(p, msg, OperationKind.PAGE_OPS)
+                    }
+                )
+                processState = ProcessState.Success(
+                    outputFile = out,
+                    outputName = "Updated_${doc.name}",
+                    details = "Successfully updated Title, Author, Subject, and Keywords",
+                    kind = OperationKind.PAGE_OPS,
+                    pageCount = doc.pageCount.takeIf { it > 0 }
+                )
+            } catch (e: Exception) {
+                processState = ProcessState.Error(e.localizedMessage ?: "Failed to write metadata", OperationKind.PAGE_OPS)
             }
         }
     }
@@ -116,8 +146,8 @@ fun MetadataScreen(
                         selectedFile = selectedFile,
                         onPickFile = { filePickerLauncher.launch(arrayOf("application/pdf")) },
                         onRemoveFile = {
-                            selectedFile = null
-                            metadata = PdfMetadata()
+                            session.selectedFile = null
+                            session.metadata = PdfMetadata()
                             processState = ProcessState.Idle
                         },
                         title = "Select PDF Document"
@@ -190,35 +220,35 @@ fun MetadataScreen(
                                 MetadataInputField(
                                     label = "Document Title",
                                     value = metadata.title,
-                                    onValueChange = { metadata = metadata.copy(title = it) },
+                                    onValueChange = { session.metadata = metadata.copy(title = it) },
                                     tag = "metadata_title_input"
                                 )
 
                                 MetadataInputField(
                                     label = "Author",
                                     value = metadata.author,
-                                    onValueChange = { metadata = metadata.copy(author = it) },
+                                    onValueChange = { session.metadata = metadata.copy(author = it) },
                                     tag = "metadata_author_input"
                                 )
 
                                 MetadataInputField(
                                     label = "Subject",
                                     value = metadata.subject,
-                                    onValueChange = { metadata = metadata.copy(subject = it) },
+                                    onValueChange = { session.metadata = metadata.copy(subject = it) },
                                     tag = "metadata_subject_input"
                                 )
 
                                 MetadataInputField(
                                     label = "Keywords (comma separated)",
                                     value = metadata.keywords,
-                                    onValueChange = { metadata = metadata.copy(keywords = it) },
+                                    onValueChange = { session.metadata = metadata.copy(keywords = it) },
                                     tag = "metadata_keywords_input"
                                 )
 
                                 MetadataInputField(
                                     label = "Creator / Application",
                                     value = metadata.creator,
-                                    onValueChange = { metadata = metadata.copy(creator = it) },
+                                    onValueChange = { session.metadata = metadata.copy(creator = it) },
                                     tag = "metadata_creator_input"
                                 )
                             }
@@ -230,7 +260,11 @@ fun MetadataScreen(
                 item {
                     when (val state = processState) {
                         is ProcessState.Processing -> {
-                            ProcessingCard(progress = state.progress, message = state.message)
+                            ProcessingCard(
+                                progress = state.progress,
+                                message = state.message,
+                                kind = state.kind
+                            )
                         }
                         is ProcessState.Success -> {
                             SuccessCard(
@@ -241,7 +275,10 @@ fun MetadataScreen(
                         is ProcessState.Error -> {
                             ErrorBanner(
                                 message = state.message,
-                                onDismiss = { processState = ProcessState.Idle }
+                                onDismiss = { processState = ProcessState.Idle },
+                                onRetry = if (selectedFile != null) {
+                                    { runSaveMetadata() }
+                                } else null
                             )
                         }
                         else -> {}
@@ -258,28 +295,7 @@ fun MetadataScreen(
                         .padding(16.dp)
                 ) {
                     GlassButton(
-                        onClick = {
-                            coroutineScope.launch {
-                                processState = ProcessState.Processing(0.1f, "Writing updated metadata...")
-                                try {
-                                    val out = PdfEngine.writeMetadata(
-                                        context = context,
-                                        inputUri = selectedFile!!.uri,
-                                        metadata = metadata,
-                                        onProgress = { p, msg ->
-                                            processState = ProcessState.Processing(p, msg)
-                                        }
-                                    )
-                                    processState = ProcessState.Success(
-                                        outputFile = out,
-                                        outputName = "Updated_${selectedFile!!.name}",
-                                        details = "Successfully updated Title, Author, Subject, and Keywords"
-                                    )
-                                } catch (e: Exception) {
-                                    processState = ProcessState.Error(e.localizedMessage ?: "Failed to write metadata")
-                                }
-                            }
-                        },
+                        onClick = { runSaveMetadata() },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("execute_metadata_button"),
@@ -287,7 +303,7 @@ fun MetadataScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.Save,
+                                imageVector = Icons.Rounded.Save,
                                 contentDescription = null,
                                 tint = Color.White
                             )

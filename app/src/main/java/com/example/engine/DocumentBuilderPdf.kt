@@ -64,8 +64,10 @@ object DocumentBuilderPdf {
         context: Context,
         options: CustomDocumentOptions,
         blocks: List<DocBlock>,
-        baseName: String = "Document"
+        baseName: String = "Document",
+        onProgress: (Float, String) -> Unit = { _, _ -> }
     ): CustomDocumentResult = withContext(Dispatchers.IO) {
+        onProgress(0f, "Preparing document")
         val safeBase = baseName
             .trim()
             .replace(Regex("[^A-Za-z0-9 _-]"), "")
@@ -154,11 +156,13 @@ object DocumentBuilderPdf {
                 y += 18f
             }
 
-            blocks.forEach { block ->
+            val totalBlocks = (blocks.size + 1).coerceAtLeast(1)
+            blocks.forEachIndexed { blockIdx, block ->
+                onProgress(blockIdx.toFloat() / totalBlocks, "Rendering block ${blockIdx + 1} of ${blocks.size}")
                 when (block) {
                     is HeadingBlock -> {
                         val txt = block.text.trim()
-                        if (txt.isEmpty()) return@forEach
+                        if (txt.isEmpty()) return@forEachIndexed
                         val isH1 = block.level == 1
                         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                             color = if (isH1) inkPrimary else inkSecondary
@@ -177,7 +181,7 @@ object DocumentBuilderPdf {
 
                     is TextBlock -> {
                         val txt = block.text.trimEnd()
-                        if (txt.isBlank()) return@forEach
+                        if (txt.isBlank()) return@forEachIndexed
                         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                             color = inkSecondary
                             textSize = 11f
@@ -215,7 +219,7 @@ object DocumentBuilderPdf {
 
                     is TableBlock -> {
                         val cols = block.columnCount
-                        if (cols <= 0) return@forEach
+                        if (cols <= 0) return@forEachIndexed
                         val colW = contentW / cols
                         val padX = 7f
                         val padY = 6f
@@ -328,8 +332,10 @@ object DocumentBuilderPdf {
                 }
             }
 
+            onProgress(blocks.size.toFloat() / totalBlocks, "Saving PDF")
             finishCurrentPage()
             FileOutputStream(out).use { pdf.writeTo(it) }
+            onProgress(1f, "Done")
         } catch (t: Throwable) {
             if (out.exists()) out.delete()
             throw t

@@ -25,7 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CallSplit
+import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.PageRanges
 import com.example.engine.PdfEngine
+import com.example.engine.ToolSessionStore
+import com.example.model.OperationKind
 import com.example.model.ProcessState
 import com.example.model.SelectedFile
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -81,10 +83,24 @@ fun SplitScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    var selectedFile by remember { mutableStateOf<SelectedFile?>(null) }
+    val session = ToolSessionStore.split
+    val selectedFile = session.selectedFile
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var pageRangeText by remember { mutableStateOf("1") }
+    val pageRangeText = session.pageRangeText
     var processState by remember { mutableStateOf<ProcessState>(ProcessState.Idle) }
+
+    LaunchedEffect(selectedFile?.uri) {
+        val doc = selectedFile
+        previewBitmap = if (doc != null) {
+            try {
+                PdfEngine.renderPageThumbnail(context, doc.uri, 0, 300)
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
+    }
 
     val rangeValidation = remember(pageRangeText, selectedFile?.pageCount) {
         val total = selectedFile?.pageCount ?: 0
@@ -110,15 +126,46 @@ fun SplitScreen(
                 val size = PdfEngine.getFileSize(context, uri)
                 val pages = PdfEngine.getPageCount(context, uri)
                 if (pages <= 0) {
-                    selectedFile = null
+                    session.selectedFile = null
                     previewBitmap = null
                     processState = ProcessState.Error("This PDF appears to be empty, damaged, or password-protected.")
                 } else {
-                    selectedFile = SelectedFile(uri, name, size, pages)
-                    previewBitmap = PdfEngine.renderPageThumbnail(context, uri, 0, 300)
-                    pageRangeText = if (pages > 1) "1-${pages / 2}" else "1"
+                    session.selectedFile = SelectedFile(uri, name, size, pages)
+                    session.pageRangeText = if (pages > 1) "1-${pages / 2}" else "1"
                     processState = ProcessState.Idle
                 }
+            }
+        }
+    }
+
+    fun runSplit() {
+        val doc = selectedFile ?: return
+        if (rangeError != null || parsedIndices.isNullOrEmpty()) {
+            processState = ProcessState.Error(rangeError ?: "Enter a valid page range.", OperationKind.SPLIT)
+            return
+        }
+        coroutineScope.launch {
+            processState = ProcessState.Processing.indeterminate("Extracting pages...", OperationKind.SPLIT)
+            try {
+                val out = PdfEngine.splitPdf(
+                    context = context,
+                    inputUri = doc.uri,
+                    pageRangeString = pageRangeText,
+                    onProgress = { p, msg ->
+                        processState = ProcessState.Processing.determinate(p, msg, OperationKind.SPLIT)
+                    }
+                )
+                val pagesCount = PdfEngine.getPageCount(context, Uri.fromFile(out))
+                val desc = PageRanges.describe(parsedIndices)
+                processState = ProcessState.Success(
+                    outputFile = out,
+                    outputName = "Split_${doc.name}",
+                    details = "Extracted $pagesCount ${if (pagesCount == 1) "page" else "pages"} ($desc) • ${PdfEngine.formatFileSize(out.length())}",
+                    kind = OperationKind.SPLIT,
+                    pageCount = pagesCount.takeIf { it > 0 }
+                )
+            } catch (e: Exception) {
+                processState = ProcessState.Error(e.localizedMessage ?: "Failed to split document", OperationKind.SPLIT)
             }
         }
     }
@@ -147,7 +194,7 @@ fun SplitScreen(
                         selectedFile = selectedFile,
                         onPickFile = { filePickerLauncher.launch(arrayOf("application/pdf")) },
                         onRemoveFile = {
-                            selectedFile = null
+                            session.selectedFile = null
                             previewBitmap = null
                             processState = ProcessState.Idle
                         },
@@ -235,7 +282,7 @@ fun SplitScreen(
                                 OutlinedTextField(
                                     value = pageRangeText,
                                     onValueChange = {
-                                        pageRangeText = it
+                                        session.pageRangeText = it
                                         if (processState is ProcessState.Error || processState is ProcessState.Success) {
                                             processState = ProcessState.Idle
                                         }
@@ -279,7 +326,7 @@ fun SplitScreen(
                                     QuickPresetChip(
                                         text = "Page 1",
                                         onClick = {
-                                            pageRangeText = "1"
+                                            session.pageRangeText = "1"
                                             processState = ProcessState.Idle
                                         }
                                     )
@@ -287,14 +334,14 @@ fun SplitScreen(
                                         QuickPresetChip(
                                             text = "1-${total / 2}",
                                             onClick = {
-                                                pageRangeText = "1-${total / 2}"
+                                                session.pageRangeText = "1-${total / 2}"
                                                 processState = ProcessState.Idle
                                             }
                                         )
                                         QuickPresetChip(
                                             text = "${(total / 2) + 1}-$total",
                                             onClick = {
-                                                pageRangeText = "${(total / 2) + 1}-$total"
+                                                session.pageRangeText = "${(total / 2) + 1}-$total"
                                                 processState = ProcessState.Idle
                                             }
                                         )
@@ -302,7 +349,7 @@ fun SplitScreen(
                                     QuickPresetChip(
                                         text = "All (1-$total)",
                                         onClick = {
-                                            pageRangeText = "1-$total"
+                                            session.pageRangeText = "1-$total"
                                             processState = ProcessState.Idle
                                         }
                                     )
@@ -316,7 +363,11 @@ fun SplitScreen(
                 item {
                     when (val state = processState) {
                         is ProcessState.Processing -> {
-                            ProcessingCard(progress = state.progress, message = state.message)
+                            ProcessingCard(
+                                progress = state.progress,
+                                message = state.message,
+                                kind = state.kind
+                            )
                         }
                         is ProcessState.Success -> {
                             SuccessCard(
@@ -327,7 +378,10 @@ fun SplitScreen(
                         is ProcessState.Error -> {
                             ErrorBanner(
                                 message = state.message,
-                                onDismiss = { processState = ProcessState.Idle }
+                                onDismiss = { processState = ProcessState.Idle },
+                                onRetry = if (selectedFile != null && rangeError == null && !parsedIndices.isNullOrEmpty()) {
+                                    { runSplit() }
+                                } else null
                             )
                         }
                         else -> {}
@@ -344,34 +398,7 @@ fun SplitScreen(
                         .padding(16.dp)
                 ) {
                     GlassButton(
-                        onClick = {
-                            if (rangeError != null || parsedIndices.isNullOrEmpty()) {
-                                processState = ProcessState.Error(rangeError ?: "Enter a valid page range.")
-                                return@GlassButton
-                            }
-                            coroutineScope.launch {
-                                processState = ProcessState.Processing(0.1f, "Extracting pages...")
-                                try {
-                                    val out = PdfEngine.splitPdf(
-                                        context = context,
-                                        inputUri = selectedFile!!.uri,
-                                        pageRangeString = pageRangeText,
-                                        onProgress = { p, msg ->
-                                            processState = ProcessState.Processing(p, msg)
-                                        }
-                                    )
-                                    val pagesCount = PdfEngine.getPageCount(context, Uri.fromFile(out))
-                                    val desc = PageRanges.describe(parsedIndices)
-                                    processState = ProcessState.Success(
-                                        outputFile = out,
-                                        outputName = "Split_${selectedFile!!.name}",
-                                        details = "Extracted $pagesCount ${if (pagesCount == 1) "page" else "pages"} ($desc) • ${PdfEngine.formatFileSize(out.length())}"
-                                    )
-                                } catch (e: Exception) {
-                                    processState = ProcessState.Error(e.localizedMessage ?: "Failed to split document")
-                                }
-                            }
-                        },
+                        onClick = { runSplit() },
                         enabled = rangeError == null && !parsedIndices.isNullOrEmpty(),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -380,7 +407,7 @@ fun SplitScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.CallSplit,
+                                imageVector = Icons.AutoMirrored.Rounded.CallSplit,
                                 contentDescription = null,
                                 tint = Color.White
                             )

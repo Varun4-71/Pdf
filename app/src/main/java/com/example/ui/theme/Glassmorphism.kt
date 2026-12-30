@@ -41,27 +41,28 @@ fun MeshBackground(
  * Clean elevated surface modifier using the resolved theme surface and hairline border.
  */
 fun Modifier.glassPanel(
-    shape: Shape = RoundedCornerShape(16.dp),
-    backgroundColor: Color = Color.White,
-    borderColor: Color = Color(0xFFE5E9F0),
+    shape: Shape = RoundedCornerShape(NexusRadii.Card),
+    backgroundColor: Color = Color.Unspecified,
+    borderColor: Color = Color.Transparent,
     borderWidth: Dp = 1.dp,
     elevation: Dp = 0.dp
 ): Modifier {
+    val resolvedBg = if (backgroundColor == Color.Unspecified) Color.Transparent else backgroundColor
     return this
         .then(
             if (elevation > 0.dp) {
                 Modifier.shadow(
                     elevation = elevation,
                     shape = shape,
-                    ambientColor = Color(0x14000000),
-                    spotColor = Color(0x1C000000)
+                    ambientColor = Color.Black.copy(alpha = 0.08f),
+                    spotColor = Color.Black.copy(alpha = 0.11f)
                 )
             } else {
                 Modifier
             }
         )
         .clip(shape)
-        .background(backgroundColor)
+        .background(resolvedBg)
         .then(
             if (borderWidth > 0.dp && borderColor != Color.Transparent) {
                 Modifier.border(width = borderWidth, color = borderColor, shape = shape)
@@ -77,7 +78,7 @@ fun Modifier.glassPanel(
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(16.dp),
+    shape: Shape = RoundedCornerShape(NexusRadii.Card),
     backgroundColor: Color = SurfaceWhite,
     borderColor: Color = BorderSubtle,
     borderWidth: Dp = 1.dp,
@@ -86,23 +87,6 @@ fun GlassCard(
     content: @Composable BoxScope.() -> Unit
 ) {
     val palette = LocalAppPalette.current
-    val cleanBg = when {
-        backgroundColor == Color.Transparent -> Color.Transparent
-        backgroundColor.alpha < 0.9f &&
-            backgroundColor != palette.pdfRedSoft &&
-            backgroundColor != palette.successSoft &&
-            backgroundColor != palette.primaryBlueSoft &&
-            backgroundColor != palette.indigoSoft &&
-            backgroundColor != palette.warningSoft -> palette.surfaceWhite
-        else -> backgroundColor
-    }
-    val cleanBorder = when {
-        borderColor == Color.Transparent -> Color.Transparent
-        borderColor.alpha < 0.6f && (borderColor.red > 0.9f && borderColor.green > 0.9f && borderColor.blue > 0.9f) ->
-            palette.borderSubtle
-        else -> borderColor
-    }
-
     val clickableModifier = if (onClick != null) {
         Modifier.clickable(
             interactionSource = remember { MutableInteractionSource() },
@@ -115,8 +99,8 @@ fun GlassCard(
         modifier = modifier
             .glassPanel(
                 shape = shape,
-                backgroundColor = cleanBg,
-                borderColor = cleanBorder,
+                backgroundColor = backgroundColor,
+                borderColor = borderColor,
                 borderWidth = borderWidth,
                 elevation = elevation
             )
@@ -134,22 +118,26 @@ fun GlassButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     isPrimary: Boolean = true,
-    shape: Shape = RoundedCornerShape(14.dp),
+    shape: Shape = RoundedCornerShape(NexusRadii.Button),
     content: @Composable BoxScope.() -> Unit
 ) {
     val palette = LocalAppPalette.current
     val bgColor = when {
-        !enabled && isPrimary -> palette.borderStrong
+        !enabled && isPrimary -> palette.surfaceSubtle
         isPrimary -> palette.primaryBlue
         !enabled -> palette.surfaceSubtle
         else -> palette.surfaceWhite
     }
     val borderColor = when {
-        isPrimary -> Color.Transparent
         !enabled -> palette.borderSubtle
+        isPrimary -> Color.Transparent
         else -> palette.borderStrong
     }
-    val rippleColor = if (isPrimary) palette.onPrimary.copy(alpha = 0.25f) else palette.primaryBlue.copy(alpha = 0.14f)
+    val rippleColor = if (isPrimary) {
+        palette.onPrimary.copy(alpha = 0.22f)
+    } else {
+        palette.primaryBlue.copy(alpha = 0.14f)
+    }
 
     Box(
         modifier = modifier
@@ -166,7 +154,7 @@ fun GlassButton(
                 indication = ripple(color = rippleColor),
                 onClick = onClick
             )
-            .padding(horizontal = 18.dp, vertical = 13.dp),
+            .padding(horizontal = NexusSpacing.Md, vertical = 12.dp),
         contentAlignment = Alignment.Center,
         content = content
     )

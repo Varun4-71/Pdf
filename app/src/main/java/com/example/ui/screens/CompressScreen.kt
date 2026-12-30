@@ -22,9 +22,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Compress
-import androidx.compose.material.icons.filled.RadioButtonChecked
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Compress
+import androidx.compose.material.icons.rounded.RadioButtonChecked
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,7 +44,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.PdfEngine
+import com.example.engine.ToolSessionStore
 import com.example.model.CompressionLevel
+import com.example.model.OperationKind
 import com.example.model.ProcessState
 import com.example.model.SelectedFile
 import com.example.ui.components.ErrorBanner
@@ -71,8 +73,9 @@ fun CompressScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    var selectedFile by remember { mutableStateOf<SelectedFile?>(null) }
-    var selectedLevel by remember { mutableStateOf(CompressionLevel.STANDARD) }
+    val session = ToolSessionStore.compress
+    val selectedFile = session.selectedFile
+    val selectedLevel = session.selectedLevel
     var processState by remember { mutableStateOf<ProcessState>(ProcessState.Idle) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -83,8 +86,46 @@ fun CompressScreen(
                 val name = PdfEngine.getFileName(context, uri)
                 val size = PdfEngine.getFileSize(context, uri)
                 val pages = PdfEngine.getPageCount(context, uri)
-                selectedFile = SelectedFile(uri, name, size, pages)
+                session.selectedFile = SelectedFile(uri, name, size, pages)
                 processState = ProcessState.Idle
+            }
+        }
+    }
+
+    fun runCompress() {
+        val doc = selectedFile ?: return
+        coroutineScope.launch {
+            processState = ProcessState.Processing.indeterminate("Optimizing PDF pages...", OperationKind.COMPRESS)
+            try {
+                val result = PdfEngine.compressPdfWithStats(
+                    context = context,
+                    inputUri = doc.uri,
+                    level = selectedLevel,
+                    onProgress = { p, msg ->
+                        processState = ProcessState.Processing.determinate(p, msg, OperationKind.COMPRESS)
+                    }
+                )
+                val origFmt = PdfEngine.formatFileSize(result.originalBytes)
+                val newFmt = PdfEngine.formatFileSize(result.compressedBytes)
+                val imageNote = when {
+                    result.imagesFound == 0 -> "No embedded images found; text and vectors preserved."
+                    result.imagesOptimized > 0 -> "Optimized ${result.imagesOptimized} of ${result.imagesFound} images; text and vectors preserved."
+                    else -> "Checked ${result.imagesFound} images — none could be reduced further."
+                }
+                val details = if (result.keptOriginal || result.savedBytes <= 0L) {
+                    "File size could not be reduced, so the original PDF was kept ($origFmt → $newFmt). $imageNote"
+                } else {
+                    "Reduced from $origFmt to $newFmt (Saved ${result.savedPercent}%). $imageNote"
+                }
+                processState = ProcessState.Success(
+                    outputFile = result.file,
+                    outputName = "Compressed_${doc.name}",
+                    details = details,
+                    kind = OperationKind.COMPRESS,
+                    pageCount = doc.pageCount.takeIf { it > 0 }
+                )
+            } catch (e: Exception) {
+                processState = ProcessState.Error(e.localizedMessage ?: "Failed to compress PDF", OperationKind.COMPRESS)
             }
         }
     }
@@ -113,7 +154,7 @@ fun CompressScreen(
                         selectedFile = selectedFile,
                         onPickFile = { filePickerLauncher.launch(arrayOf("application/pdf")) },
                         onRemoveFile = {
-                            selectedFile = null
+                            session.selectedFile = null
                             processState = ProcessState.Idle
                         },
                         title = "Select PDF to Compress"
@@ -155,12 +196,12 @@ fun CompressScreen(
                                                 if (isSelected) SoftEmerald else BorderSubtle,
                                                 RoundedCornerShape(12.dp)
                                             )
-                                            .clickable { selectedLevel = level }
+                                            .clickable { session.selectedLevel = level }
                                             .padding(12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(
-                                            imageVector = if (isSelected) Icons.Default.RadioButtonChecked else Icons.Default.RadioButtonUnchecked,
+                                            imageVector = if (isSelected) Icons.Rounded.RadioButtonChecked else Icons.Rounded.RadioButtonUnchecked,
                                             contentDescription = null,
                                             tint = if (isSelected) SoftEmerald else TextMuted,
                                             modifier = Modifier.size(20.dp)
@@ -193,7 +234,11 @@ fun CompressScreen(
                 item {
                     when (val state = processState) {
                         is ProcessState.Processing -> {
-                            ProcessingCard(progress = state.progress, message = state.message)
+                            ProcessingCard(
+                                progress = state.progress,
+                                message = state.message,
+                                kind = state.kind
+                            )
                         }
                         is ProcessState.Success -> {
                             SuccessCard(
@@ -204,7 +249,10 @@ fun CompressScreen(
                         is ProcessState.Error -> {
                             ErrorBanner(
                                 message = state.message,
-                                onDismiss = { processState = ProcessState.Idle }
+                                onDismiss = { processState = ProcessState.Idle },
+                                onRetry = if (selectedFile != null) {
+                                    { runCompress() }
+                                } else null
                             )
                         }
                         else -> {}
@@ -221,42 +269,7 @@ fun CompressScreen(
                         .padding(16.dp)
                 ) {
                     GlassButton(
-                        onClick = {
-                            coroutineScope.launch {
-                                processState = ProcessState.Processing(0.05f, "Optimizing PDF pages...")
-                                try {
-                                    val result = PdfEngine.compressPdfWithStats(
-                                        context = context,
-                                        inputUri = selectedFile!!.uri,
-                                        level = selectedLevel,
-                                        onProgress = { p, msg ->
-                                            processState = ProcessState.Processing(p, msg)
-                                        }
-                                    )
-                                    val origFmt = PdfEngine.formatFileSize(result.originalBytes)
-                                    val newFmt = PdfEngine.formatFileSize(result.compressedBytes)
-                                    val imageNote = when {
-                                        result.imagesFound == 0 -> "No embedded images found; text and vectors preserved."
-                                        result.imagesOptimized > 0 -> "Optimized ${result.imagesOptimized} of ${result.imagesFound} images; text and vectors preserved."
-                                        else -> "Checked ${result.imagesFound} images — none could be reduced further."
-                                    }
-
-                                    val details = if (result.keptOriginal || result.savedBytes <= 0L) {
-                                        "File size could not be reduced, so the original PDF was kept ($origFmt → $newFmt). $imageNote"
-                                    } else {
-                                        "Reduced from $origFmt to $newFmt (Saved ${result.savedPercent}%). $imageNote"
-                                    }
-
-                                    processState = ProcessState.Success(
-                                        outputFile = result.file,
-                                        outputName = "Compressed_${selectedFile!!.name}",
-                                        details = details
-                                    )
-                                } catch (e: Exception) {
-                                    processState = ProcessState.Error(e.localizedMessage ?: "Failed to compress PDF")
-                                }
-                            }
-                        },
+                        onClick = { runCompress() },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("execute_compress_button"),
@@ -264,7 +277,7 @@ fun CompressScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.Compress,
+                                imageVector = Icons.Rounded.Compress,
                                 contentDescription = null,
                                 tint = Color.White
                             )

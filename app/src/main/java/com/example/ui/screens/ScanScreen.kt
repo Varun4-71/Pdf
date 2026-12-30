@@ -19,13 +19,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.RotateRight
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +53,8 @@ import com.example.engine.FileUtils
 import com.example.engine.ImageInput
 import com.example.engine.ImagePdfOptions
 import com.example.engine.PdfCreators
+import com.example.engine.ToolSessionStore
+import com.example.model.OperationKind
 import com.example.model.PageSizePreset
 import com.example.model.ProcessState
 import com.example.model.ScanFilter
@@ -70,7 +72,7 @@ import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
 import java.io.File
 
-private data class ScanPage(val id: Int, val uri: Uri, val rotation: Int, val filter: ScanFilter)
+private typealias ScanPage = ToolSessionStore.ScanPageRecord
 
 @Composable
 private fun ScanThumb(page: ScanPage, modifier: Modifier = Modifier) {
@@ -98,27 +100,27 @@ private fun ScanThumb(page: ScanPage, modifier: Modifier = Modifier) {
 fun ScanScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val pages = remember { mutableStateListOf<ScanPage>() }
-    var nextId by remember { mutableIntStateOf(1) }
-    var filterIndex by remember { mutableIntStateOf(1) }
-    var sizeIndex by remember { mutableIntStateOf(0) }
-    var qualityIndex by remember { mutableIntStateOf(0) }
-    var pendingFile by remember { mutableStateOf<File?>(null) }
+    val session = ToolSessionStore.scan
+    val pages = session.pages
+    val filterIndex = session.filterIndex
+    val sizeIndex = session.sizeIndex
+    val qualityIndex = session.qualityIndex
     var state by remember { mutableStateOf<ProcessState>(ProcessState.Idle) }
 
     val filters = ScanFilter.values()
 
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok: Boolean ->
-        val file = pendingFile
-        if (ok && file != null) {
-            pages.add(ScanPage(nextId, Uri.fromFile(file), 0, filters[filterIndex]))
-            nextId++
+        val file = session.pendingFilePath?.let { File(it) }
+        if (ok && file != null && file.exists()) {
+            session.pendingFilePath = null
+            pages.add(ScanPage(session.nextId, Uri.fromFile(file), 0, filters[filterIndex]))
+            session.nextId++
         }
     }
     val gallery = rememberFilesPicker(arrayOf("image/*")) { uris ->
         for (u in uris) {
-            pages.add(ScanPage(nextId, u, 0, filters[filterIndex]))
-            nextId++
+            pages.add(ScanPage(session.nextId, u, 0, filters[filterIndex]))
+            session.nextId++
         }
     }
 
@@ -127,7 +129,7 @@ fun ScanScreen(onBack: () -> Unit) {
             val dir = File(FileUtils.workDir(context), "scans")
             dir.mkdirs()
             val file = File(dir, "scan_" + System.currentTimeMillis() + ".jpg")
-            pendingFile = file
+            session.pendingFilePath = file.absolutePath
             val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
             camera.launch(uri)
         } catch (e: Exception) {
@@ -137,7 +139,7 @@ fun ScanScreen(onBack: () -> Unit) {
 
     fun create() {
         scope.launch {
-            state = ProcessState.Processing(0.02f, "Preparing pages")
+            state = ProcessState.Processing.indeterminate("Preparing pages", OperationKind.CONVERT)
             try {
                 val maxDim = when (qualityIndex) {
                     0 -> 2480
@@ -160,10 +162,16 @@ fun ScanScreen(onBack: () -> Unit) {
                     inputs,
                     ImagePdfOptions(preset, 0f, jpeg, maxDim),
                     "Scan"
-                ) { p, message -> state = ProcessState.Processing(p, message) }
-                state = ProcessState.Success(file, "Scan.pdf", pages.size.toString() + " pages scanned")
+                ) { p, message -> state = ProcessState.Processing.determinate(p, message, OperationKind.CONVERT) }
+                state = ProcessState.Success(
+                    file,
+                    "Scan.pdf",
+                    pages.size.toString() + " pages scanned",
+                    kind = OperationKind.CONVERT,
+                    pageCount = pages.size
+                )
             } catch (e: Exception) {
-                state = ProcessState.Error(e.localizedMessage ?: "Could not create the PDF.")
+                state = ProcessState.Error(e.localizedMessage ?: "Could not create the PDF.", OperationKind.CONVERT)
             }
         }
     }
@@ -179,7 +187,7 @@ fun ScanScreen(onBack: () -> Unit) {
             if (!busy && !done) {
                 PrimaryButton(
                     text = if (pages.size > 1) "Create PDF (" + pages.size + " pages)" else "Create PDF",
-                    icon = Icons.Default.PictureAsPdf,
+                    icon = Icons.Rounded.PictureAsPdf,
                     enabled = pages.isNotEmpty(),
                     onClick = { create() }
                 )
@@ -191,13 +199,13 @@ fun ScanScreen(onBack: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     PrimaryButton(
                         text = "Scan a page",
-                        icon = Icons.Default.CameraAlt,
+                        icon = Icons.Rounded.CameraAlt,
                         modifier = Modifier.weight(1f),
                         onClick = { capture() }
                     )
                     PrimaryButton(
                         text = "From gallery",
-                        icon = Icons.Default.PhotoLibrary,
+                        icon = Icons.Rounded.PhotoLibrary,
                         isPrimary = false,
                         modifier = Modifier.weight(1f),
                         onClick = { gallery() }
@@ -232,14 +240,14 @@ fun ScanScreen(onBack: () -> Unit) {
                         Text(text = page.filter.label, color = TextMuted, fontSize = 12.sp)
                     }
                     IconButton(onClick = { pages[index] = page.copy(rotation = (page.rotation + 90) % 360) }) {
-                        Icon(imageVector = Icons.Default.RotateRight, contentDescription = "Rotate page " + (index + 1), tint = TextSecondary)
+                        Icon(imageVector = Icons.Rounded.RotateRight, contentDescription = "Rotate page " + (index + 1), tint = TextSecondary)
                     }
                     if (index > 0) {
                         IconButton(onClick = {
                             val moved = pages.removeAt(index)
                             pages.add(index - 1, moved)
                         }) {
-                            Icon(imageVector = Icons.Default.ArrowUpward, contentDescription = "Move up", tint = TextSecondary)
+                            Icon(imageVector = Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = TextSecondary)
                         }
                     }
                     if (index < pages.size - 1) {
@@ -247,11 +255,11 @@ fun ScanScreen(onBack: () -> Unit) {
                             val moved = pages.removeAt(index)
                             pages.add(index + 1, moved)
                         }) {
-                            Icon(imageVector = Icons.Default.ArrowDownward, contentDescription = "Move down", tint = TextSecondary)
+                            Icon(imageVector = Icons.Rounded.ArrowDownward, contentDescription = "Move down", tint = TextSecondary)
                         }
                     }
                     IconButton(onClick = { pages.removeAt(index) }) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = "Remove page " + (index + 1), tint = TextSecondary)
+                        Icon(imageVector = Icons.Rounded.Close, contentDescription = "Remove page " + (index + 1), tint = TextSecondary)
                     }
                 }
             }
@@ -262,7 +270,7 @@ fun ScanScreen(onBack: () -> Unit) {
                     options = filters.map { it.label },
                     selectedIndex = filterIndex,
                     onSelect = { choice ->
-                        filterIndex = choice
+                        session.filterIndex = choice
                         for (i in pages.indices) pages[i] = pages[i].copy(filter = filters[choice])
                     }
                 )
@@ -270,17 +278,23 @@ fun ScanScreen(onBack: () -> Unit) {
                 ChoiceChips(
                     options = listOf("A4", "Letter", "Match the photo"),
                     selectedIndex = sizeIndex,
-                    onSelect = { sizeIndex = it }
+                    onSelect = { session.sizeIndex = it }
                 )
                 ChoiceChips(
                     options = listOf("High quality", "Balanced", "Small file"),
                     selectedIndex = qualityIndex,
-                    onSelect = { qualityIndex = it }
+                    onSelect = { session.qualityIndex = it }
                 )
             }
         }
         item {
-            ProcessStatus(state = state, onReset = { state = ProcessState.Idle })
+            ProcessStatus(
+                state = state,
+                onReset = { state = ProcessState.Idle },
+                onRetry = if (pages.isNotEmpty()) {
+                    { create() }
+                } else null
+            )
         }
     }
 }

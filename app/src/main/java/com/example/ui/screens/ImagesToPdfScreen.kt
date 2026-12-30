@@ -26,9 +26,9 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddPhotoAlternate
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.engine.PdfEngine
+import com.example.engine.ToolSessionStore
+import com.example.model.OperationKind
 import com.example.model.ProcessState
 import androidx.compose.material3.minimumInteractiveComponentSize
 import com.example.ui.components.ErrorBanner
@@ -79,8 +81,9 @@ fun ImagesToPdfScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    val imageUris = remember { mutableStateListOf<Uri>() }
-    var selectedPageFit by remember { mutableStateOf("A4") }
+    val session = ToolSessionStore.imagesToPdf
+    val imageUris = session.imageUris
+    val selectedPageFit = session.selectedPageFit
     var processState by remember { mutableStateOf<ProcessState>(ProcessState.Idle) }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
@@ -89,6 +92,40 @@ fun ImagesToPdfScreen(
         if (uris.isNotEmpty()) {
             imageUris.addAll(uris)
             processState = ProcessState.Idle
+        }
+    }
+
+    fun runConvertImages() {
+        if (imageUris.isEmpty()) return
+        coroutineScope.launch {
+            processState = ProcessState.Processing.indeterminate("Compiling images to PDF...", OperationKind.IMAGE_TO_PDF)
+            try {
+                val result = PdfEngine.convertImagesToPdfWithStats(
+                    context = context,
+                    imageUris = imageUris.toList(),
+                    pageFit = selectedPageFit,
+                    onProgress = { p, msg ->
+                        processState = ProcessState.Processing.determinate(p, msg, OperationKind.IMAGE_TO_PDF)
+                    }
+                )
+                val details = if (result.skippedImages.isEmpty()) {
+                    "Created ${result.pageCount}-page PDF from all ${result.totalRequested} images (${PdfEngine.formatFileSize(result.file.length())})."
+                } else {
+                    val skippedSummary = result.skippedImages.joinToString("\n") {
+                        "• #${it.position} ${it.name}: ${it.reason}"
+                    }
+                    "Created ${result.pageCount}-page PDF (${PdfEngine.formatFileSize(result.file.length())}).\nSkipped ${result.skippedImages.size} unreadable ${if (result.skippedImages.size == 1) "image" else "images"}:\n$skippedSummary"
+                }
+                processState = ProcessState.Success(
+                    outputFile = result.file,
+                    outputName = "Converted_Images.pdf",
+                    details = details,
+                    kind = OperationKind.IMAGE_TO_PDF,
+                    pageCount = result.pageCount.takeIf { it > 0 }
+                )
+            } catch (e: Exception) {
+                processState = ProcessState.Error(e.localizedMessage ?: "Failed to convert images", OperationKind.IMAGE_TO_PDF)
+            }
         }
     }
 
@@ -128,7 +165,7 @@ fun ImagesToPdfScreen(
                             horizontalArrangement = Arrangement.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Default.AddPhotoAlternate,
+                                imageVector = Icons.Rounded.AddPhotoAlternate,
                                 contentDescription = "Add Images",
                                 tint = PrimaryBlue,
                                 modifier = Modifier.size(24.dp)
@@ -184,7 +221,7 @@ fun ImagesToPdfScreen(
                                                     if (isSelected) PdfRed else BorderSubtle,
                                                     RoundedCornerShape(10.dp)
                                                 )
-                                                .clickable { selectedPageFit = format }
+                                                .clickable { session.selectedPageFit = format }
                                                 .padding(vertical = 10.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -270,7 +307,7 @@ fun ImagesToPdfScreen(
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Default.Close,
+                                                    imageVector = Icons.Rounded.Close,
                                                     contentDescription = "Remove image",
                                                     tint = Color.White,
                                                     modifier = Modifier.size(13.dp)
@@ -288,7 +325,11 @@ fun ImagesToPdfScreen(
                 item {
                     when (val state = processState) {
                         is ProcessState.Processing -> {
-                            ProcessingCard(progress = state.progress, message = state.message)
+                            ProcessingCard(
+                                progress = state.progress,
+                                message = state.message,
+                                kind = state.kind
+                            )
                         }
                         is ProcessState.Success -> {
                             SuccessCard(
@@ -299,7 +340,10 @@ fun ImagesToPdfScreen(
                         is ProcessState.Error -> {
                             ErrorBanner(
                                 message = state.message,
-                                onDismiss = { processState = ProcessState.Idle }
+                                onDismiss = { processState = ProcessState.Idle },
+                                onRetry = if (imageUris.isNotEmpty()) {
+                                    { runConvertImages() }
+                                } else null
                             )
                         }
                         else -> {}
@@ -316,36 +360,7 @@ fun ImagesToPdfScreen(
                         .padding(16.dp)
                 ) {
                     GlassButton(
-                        onClick = {
-                            coroutineScope.launch {
-                                processState = ProcessState.Processing(0.1f, "Compiling images to PDF...")
-                                try {
-                                    val result = PdfEngine.convertImagesToPdfWithStats(
-                                        context = context,
-                                        imageUris = imageUris.toList(),
-                                        pageFit = selectedPageFit,
-                                        onProgress = { p, msg ->
-                                            processState = ProcessState.Processing(p, msg)
-                                        }
-                                    )
-                                    val details = if (result.skippedImages.isEmpty()) {
-                                        "Created ${result.pageCount}-page PDF from all ${result.totalRequested} images (${PdfEngine.formatFileSize(result.file.length())})."
-                                    } else {
-                                        val skippedSummary = result.skippedImages.joinToString("\n") {
-                                            "• #${it.position} ${it.name}: ${it.reason}"
-                                        }
-                                        "Created ${result.pageCount}-page PDF (${PdfEngine.formatFileSize(result.file.length())}).\nSkipped ${result.skippedImages.size} unreadable ${if (result.skippedImages.size == 1) "image" else "images"}:\n$skippedSummary"
-                                    }
-                                    processState = ProcessState.Success(
-                                        outputFile = result.file,
-                                        outputName = "Converted_Images.pdf",
-                                        details = details
-                                    )
-                                } catch (e: Exception) {
-                                    processState = ProcessState.Error(e.localizedMessage ?: "Failed to convert images")
-                                }
-                            }
-                        },
+                        onClick = { runConvertImages() },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("execute_images_to_pdf_button"),
@@ -353,7 +368,7 @@ fun ImagesToPdfScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.PictureAsPdf,
+                                imageVector = Icons.Rounded.PictureAsPdf,
                                 contentDescription = null,
                                 tint = Color.White
                             )

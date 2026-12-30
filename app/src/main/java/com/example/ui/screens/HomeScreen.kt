@@ -1,6 +1,6 @@
 package com.example.ui.screens
 
-import android.graphics.Bitmap
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -8,7 +8,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,70 +24,47 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.rounded.CallMerge
-import androidx.compose.material.icons.automirrored.rounded.CallSplit
-import androidx.compose.material.icons.outlined.AddCircleOutline
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.rounded.AddCircle
-import androidx.compose.material.icons.rounded.AutoAwesomeMosaic
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Compress
-import androidx.compose.material.icons.rounded.Crop
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DocumentScanner
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.FormatListNumbered
-import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.NoteAdd
-import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Slideshow
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.TextFields
-import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -96,39 +72,39 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.R
 import com.example.engine.PdfEngine
 import com.example.engine.RecentFile
 import com.example.engine.RecentFiles
+import com.example.engine.RecentToolsStore
 import com.example.engine.ThemeStore
 import com.example.engine.ViewerLaunch
 import com.example.model.PdfTool
 import com.example.ui.components.ThemePickerSheet
-import com.example.ui.components.ThumbCache
-import kotlin.math.abs
+import com.example.ui.components.rememberReducedMotion
 import com.example.ui.theme.AppBackground
 import com.example.ui.theme.BorderSubtle
+import com.example.ui.theme.DangerRed
 import com.example.ui.theme.InkMuted
 import com.example.ui.theme.InkPrimary
-import com.example.ui.theme.InkSecondary
-import com.example.ui.theme.LocalAppPalette
+import com.example.ui.theme.NexusRadii
+import com.example.ui.theme.NexusSpacing
 import com.example.ui.theme.OnPrimary
-import com.example.ui.theme.PdfRed
 import com.example.ui.theme.PrimaryBlue
 import com.example.ui.theme.PrimaryBlueSoft
 import com.example.ui.theme.SuccessGreen
@@ -139,116 +115,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
-// Reusable shapes to avoid per-frame allocations during fast scrolling
-private val HeroShape = RoundedCornerShape(18.dp)
-private val CardShape = RoundedCornerShape(16.dp)
-private val SearchShape = RoundedCornerShape(14.dp)
-private val ThumbCardShape = RoundedCornerShape(14.dp)
-private val ThumbInnerShape = RoundedCornerShape(9.dp)
-private val IconBoxShape = RoundedCornerShape(11.dp)
-private val HeroIconShape = RoundedCornerShape(13.dp)
-private val ClearChipShape = RoundedCornerShape(8.dp)
+private val CardShape = RoundedCornerShape(NexusRadii.Card)
+private val IconBoxShape = RoundedCornerShape(NexusRadii.Small)
+private val HeroIconShape = RoundedCornerShape(NexusRadii.Field)
+private val ClearChipShape = RoundedCornerShape(NexusRadii.Chip)
 
-private enum class HomeCategory(
-    val label: String,
-    val sectionTitle: String,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector
-) {
-    ALL("All", "All tools", Icons.Rounded.GridView, Icons.Outlined.GridView),
-    CREATE("Create", "Create", Icons.Rounded.AddCircle, Icons.Outlined.AddCircleOutline),
-    ORGANIZE("Edit", "Edit pages", Icons.Rounded.Edit, Icons.Outlined.Edit),
-    CONVERT("Convert", "Convert & optimize", Icons.Rounded.SwapHoriz, Icons.Outlined.SwapHoriz),
-    WORKFLOW("Batch", "Batch & search", Icons.Rounded.Layers, Icons.Outlined.Layers)
-}
-
-private enum class TileTone {
-    PRIMARY, SUCCESS, INDIGO, WARNING, PDF_RED, TEAL, VIOLET
-}
-
-@Composable
-private fun tileToneColors(tone: TileTone): Pair<Color, Color> {
-    val p = LocalAppPalette.current
-    return when (tone) {
-        TileTone.PRIMARY -> p.primaryBlue to p.primaryBlueSoft
-        TileTone.SUCCESS -> p.successGreen to p.successSoft
-        TileTone.INDIGO -> p.indigoAccent to p.indigoSoft
-        TileTone.WARNING -> p.warningAmber to p.warningSoft
-        TileTone.PDF_RED -> p.pdfRed to p.pdfRedSoft
-        TileTone.TEAL -> p.tealAccent to p.tealSoft
-        TileTone.VIOLET -> p.violetAccent to p.violetSoft
-    }
-}
-
-@Immutable
-private data class HomeTile(
-    val route: String,
-    val title: String,
-    val description: String,
-    val icon: ImageVector,
-    val tone: TileTone,
-    val category: HomeCategory,
-    val legacyTool: PdfTool? = null
-)
-
-@Immutable
-private data class TilePair(
-    val key: String,
-    val first: HomeTile,
-    val second: HomeTile?
-)
-
-private val allHomeTiles: List<HomeTile> = listOf(
-    // Create
-    HomeTile("create_files", "Create from files", "Word, Excel, PowerPoint, text", Icons.Rounded.Description, TileTone.PRIMARY, HomeCategory.CREATE),
-    HomeTile("scan", "Scan to PDF", "Camera or gallery pages", Icons.Rounded.DocumentScanner, TileTone.SUCCESS, HomeCategory.CREATE),
-    HomeTile("text_pdf", "Text to PDF", "Write, paste, or import text", Icons.Rounded.TextFields, TileTone.INDIGO, HomeCategory.CREATE),
-    HomeTile("blank_pdf", "Blank PDF", "Notes, tables & graphs", Icons.Rounded.NoteAdd, TileTone.WARNING, HomeCategory.CREATE),
-
-    // Edit pages
-    HomeTile("organizer", "Organize pages", "Reorder, rotate, delete, insert", Icons.Rounded.GridView, TileTone.INDIGO, HomeCategory.ORGANIZE),
-    HomeTile("page_tools/crop", "Crop & resize", "Trim margins or paper size", Icons.Rounded.Crop, TileTone.PRIMARY, HomeCategory.ORGANIZE),
-    HomeTile("page_tools/split", "Split & extract", "Separate into parts or pages", Icons.AutoMirrored.Rounded.CallSplit, TileTone.TEAL, HomeCategory.ORGANIZE),
-    HomeTile("page_tools/replace", "Replace pages", "Swap pages from another PDF", Icons.Rounded.SwapVert, TileTone.WARNING, HomeCategory.ORGANIZE),
-    HomeTile("page_tools/watermark", "Watermark", "Text or logo on every page", Icons.Rounded.Layers, TileTone.VIOLET, HomeCategory.ORGANIZE),
-    HomeTile("page_tools/headerfooter", "Headers & footers", "Numbers, dates, and titles", Icons.Rounded.FormatListNumbered, TileTone.INDIGO, HomeCategory.ORGANIZE),
-    HomeTile("page_tools/transitions", "Slide transitions", "For presentation PDFs", Icons.Rounded.Slideshow, TileTone.TEAL, HomeCategory.ORGANIZE),
-    HomeTile("page_tools/background", "Page background", "Color or photo behind pages", Icons.Rounded.Wallpaper, TileTone.WARNING, HomeCategory.ORGANIZE),
-
-    // Convert & Optimize
-    HomeTile(PdfTool.MERGE.id, "Merge PDFs", "Combine multiple documents", Icons.AutoMirrored.Rounded.CallMerge, TileTone.PRIMARY, HomeCategory.CONVERT, PdfTool.MERGE),
-    HomeTile(PdfTool.COMPRESS.id, "Compress PDF", "Reduce file size", Icons.Rounded.Compress, TileTone.SUCCESS, HomeCategory.CONVERT, PdfTool.COMPRESS),
-    HomeTile(PdfTool.IMAGES_TO_PDF.id, "Images to PDF", "Turn JPG & PNG into PDF", Icons.Rounded.PhotoLibrary, TileTone.PDF_RED, HomeCategory.CONVERT, PdfTool.IMAGES_TO_PDF),
-    HomeTile(PdfTool.PDF_TO_IMAGES.id, "PDF to Images", "Export pages as images", Icons.Rounded.Image, TileTone.TEAL, HomeCategory.CONVERT, PdfTool.PDF_TO_IMAGES),
-    HomeTile(PdfTool.EDIT_METADATA.id, "Edit metadata", "Title, author, keywords", Icons.Rounded.EditNote, TileTone.WARNING, HomeCategory.CONVERT, PdfTool.EDIT_METADATA),
-    HomeTile(PdfTool.ADD_PAGE_NUMBERS.id, "Page numbers", "Stamp page numbers", Icons.Rounded.AutoAwesomeMosaic, TileTone.VIOLET, HomeCategory.CONVERT, PdfTool.ADD_PAGE_NUMBERS),
-
-    // Batch & Search
-    HomeTile("batch", "Batch tasks", "Process many files at once", Icons.Rounded.Speed, TileTone.VIOLET, HomeCategory.WORKFLOW),
-    HomeTile("search_pdfs", "Search PDFs", "Find text across documents", Icons.Rounded.Search, TileTone.PRIMARY, HomeCategory.WORKFLOW)
-)
-
-private val orderedCategories = listOf(
-    HomeCategory.CREATE,
-    HomeCategory.ORGANIZE,
-    HomeCategory.CONVERT,
-    HomeCategory.WORKFLOW
-)
-
-// Pre-chunked once at class init so zero list allocations happen during scrolling
-private val pairsByCategory: Map<HomeCategory, List<TilePair>> = orderedCategories.associateWith { cat ->
-    allHomeTiles
-        .filter { it.category == cat }
-        .chunked(2)
-        .map { pair ->
-            TilePair(
-                key = "${cat.name}_${pair[0].route}",
-                first = pair[0],
-                second = pair.getOrNull(1)
-            )
-        }
-}
+private val NavPillWidth = 64.dp
+private val NavPillHeight = 32.dp
+private val NavBarMinHeight = 76.dp
+private val NavIconTopPadding = 12.dp
 
 @Composable
 fun HomeScreen(
@@ -256,15 +133,69 @@ fun HomeScreen(
     onNavigate: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val listState = rememberLazyListState()
-    var searchQuery by remember { mutableStateOf("") }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedCategory by rememberSaveable { mutableStateOf(HomeCategory.ALL) }
     var showThemeSheet by remember { mutableStateOf(false) }
+    var infoTarget by remember { mutableStateOf<RecentFile?>(null) }
+    var removeTarget by remember { mutableStateOf<RecentFile?>(null) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    var recents by remember { mutableStateOf<List<RecentFile>>(emptyList()) }
+    var recentToolRoutes by remember { mutableStateOf<List<String>>(emptyList()) }
     val themeSettings by ThemeStore.settings.collectAsState()
 
-    // Load recent files off the main composition pass
-    val recents by produceState<List<RecentFile>>(initialValue = emptyList()) {
-        value = withContext(Dispatchers.IO) { RecentFiles.list(context) }
+    // Refresh recent files & recently used tools whenever returning to HomeScreen
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(context, refreshTick) {
+        val loadedRecents = withContext(Dispatchers.IO) { RecentFiles.list(context) }
+        val loadedTools = withContext(Dispatchers.IO) { RecentToolsStore.list(context) }
+        recents = loadedRecents
+        recentToolRoutes = loadedTools
+
+        // Lazily enrich any recent entry missing file size or page count off the main thread
+        val needsMeta = loadedRecents.filter { it.sizeBytes <= 0L || it.pageCount <= 0 }
+        if (needsMeta.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                var updatedAny = false
+                for (item in needsMeta) {
+                    try {
+                        val uri = Uri.parse(item.uri)
+                        val size = if (item.sizeBytes > 0L) item.sizeBytes else PdfEngine.getFileSize(context, uri)
+                        val pages = if (item.pageCount > 0) item.pageCount else PdfEngine.getPageCount(context, uri)
+                        if (size > 0L || pages > 0) {
+                            RecentFiles.updateMeta(
+                                context = context,
+                                uri = item.uri,
+                                sizeBytes = size.takeIf { it > 0L },
+                                pageCount = pages.takeIf { it > 0 }
+                            )
+                            updatedAny = true
+                        }
+                    } catch (_: Exception) {
+                        // Document permission may have expired; keep existing entry intact.
+                    }
+                }
+                if (updatedAny) {
+                    val refreshed = RecentFiles.list(context)
+                    withContext(Dispatchers.Main) { recents = refreshed }
+                }
+            }
+        }
+    }
+
+    val recentTools by remember(recentToolRoutes) {
+        derivedStateOf { recentToolRoutes.mapNotNull { homeTilesByRoute[it] } }
     }
 
     val openPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -274,128 +205,128 @@ fun HomeScreen(
         }
     }
 
-    val openTile = remember(onToolSelected, onNavigate) {
+    val openTile = remember(context, onToolSelected, onNavigate) {
         { tile: HomeTile ->
+            RecentToolsStore.record(context, tile.route)
+            recentToolRoutes = RecentToolsStore.list(context)
             val legacy = tile.legacyTool
             if (legacy != null) onToolSelected(legacy) else onNavigate(tile.route)
         }
     }
 
-    // Jump cleanly to the top when switching bottom tabs
-    LaunchedEffect(selectedCategory) {
-        listState.scrollToItem(0)
+    val openRecent = remember(onNavigate) {
+        { recent: RecentFile ->
+            ViewerLaunch.open(Uri.parse(recent.uri))
+            onNavigate("viewer")
+        }
     }
 
-    val trimmedQuery by remember {
-        derivedStateOf { searchQuery.trim() }
-    }
-    val isSearching by remember {
-        derivedStateOf { trimmedQuery.isNotEmpty() }
-    }
-    val searchResults by remember {
-        derivedStateOf {
-            val q = trimmedQuery
-            if (q.isEmpty()) emptyList()
-            else allHomeTiles.filter { tile ->
-                tile.title.contains(q, ignoreCase = true) ||
-                    tile.description.contains(q, ignoreCase = true)
+    val shareRecent = remember(context) {
+        { recent: RecentFile ->
+            try {
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/pdf"
+                    putExtra(Intent.EXTRA_STREAM, Uri.parse(recent.uri))
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(intent, "Share PDF"))
+            } catch (_: Exception) {
+                // Gracefully ignore when URI permission is no longer available.
             }
         }
     }
 
-    Scaffold(
-        containerColor = AppBackground,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-            HomeBottomBar(
-                selected = selectedCategory,
-                onSelect = { category ->
-                    if (searchQuery.isNotEmpty()) searchQuery = ""
-                    selectedCategory = category
-                }
-            )
+    LaunchedEffect(selectedCategory) {
+        listState.scrollToItem(0)
+    }
+
+    val trimmedQuery by remember { derivedStateOf { searchQuery.trim() } }
+    val isSearching by remember { derivedStateOf { searchExpanded && trimmedQuery.isNotEmpty() } }
+    val searchResults by remember(recents) {
+        derivedStateOf { matchHomeSearch(trimmedQuery, allHomeTiles, recents) }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(AppBackground)) {
+        val isExpanded = maxWidth >= 840.dp
+        val selectCategory: (HomeCategory) -> Unit = { category ->
+            if (searchQuery.isNotEmpty()) searchQuery = ""
+            searchExpanded = false
+            selectedCategory = category
         }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .statusBarsPadding(),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 720.dp),
-                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Clean typographic header with theme switcher button
-                item(key = "home_header", contentType = "header") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = if (selectedCategory == HomeCategory.ALL || isSearching) {
-                                "PDF Toolkit"
-                            } else {
-                                selectedCategory.sectionTitle
-                            },
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                color = InkPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 26.sp,
-                                letterSpacing = (-0.5).sp
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 2.dp, vertical = 2.dp)
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (isExpanded) {
+                HomeNavigationRail(
+                    selected = selectedCategory,
+                    onSelect = selectCategory
+                )
+                VerticalDivider(thickness = 1.dp, color = BorderSubtle)
+            }
+            Scaffold(
+                modifier = Modifier.weight(1f),
+                containerColor = AppBackground,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                bottomBar = {
+                    if (!isExpanded) {
+                        HomeBottomBar(
+                            selected = selectedCategory,
+                            onSelect = selectCategory
                         )
-                                IconButton(
-                                    onClick = { showThemeSheet = true },
-                                    modifier = Modifier.testTag("theme_picker_button")
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(CircleShape)
-                                            .background(SurfaceWhite)
-                                            .border(1.dp, BorderSubtle, CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Palette,
-                                            contentDescription = "Choose theme",
-                                            tint = PrimaryBlue,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
                     }
                 }
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .statusBarsPadding(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = if (isExpanded) 820.dp else 720.dp),
+                        contentPadding = PaddingValues(
+                            start = NexusSpacing.Md,
+                            end = NexusSpacing.Md,
+                            top = NexusSpacing.Sm,
+                            bottom = NexusSpacing.Xl
+                        ),
+                verticalArrangement = Arrangement.spacedBy(NexusSpacing.Sm)
+            ) {
+                item(key = "home_header", contentType = "header") {
+                    val headerTitle = if (selectedCategory == HomeCategory.ALL || searchExpanded) {
+                        stringResource(R.string.nexus_brand_name)
+                    } else {
+                        selectedCategory.sectionTitle
+                    }
+                    HomeTopHeader(
+                        title = headerTitle,
+                        searchExpanded = searchExpanded,
+                        onOpenTheme = { showThemeSheet = true },
+                        onToggleSearch = {
+                            if (searchExpanded) {
+                                searchQuery = ""
+                                searchExpanded = false
+                            } else {
+                                searchExpanded = true
+                            }
+                        }
+                    )
+                }
 
-                // Clean instant tool search
-                item(key = "search_bar", contentType = "search") {
-                    ToolSearchBar(
+                item(key = "expandable_search", contentType = "search") {
+                    ExpandableHomeSearch(
+                        expanded = searchExpanded,
                         query = searchQuery,
                         onQueryChange = { searchQuery = it },
-                        onClear = { searchQuery = "" }
+                        onClearOrClose = { searchQuery = "" }
                     )
                 }
 
                 if (isSearching) {
-                    item(key = "search_header", contentType = "section_header") {
-                        SectionHeader(
-                            title = "Results",
-                            count = "${searchResults.size}"
-                        )
-                    }
-                    if (searchResults.isEmpty()) {
+                    if (searchResults.isEmpty) {
                         item(key = "search_empty", contentType = "empty") {
                             EmptySearchState(
                                 query = trimmedQuery,
@@ -403,26 +334,51 @@ fun HomeScreen(
                             )
                         }
                     } else {
-                        items(
-                            items = searchResults,
-                            key = { "search_${it.route}" },
-                            contentType = { "search_row" }
-                        ) { tile ->
-                            SearchResultCard(
-                                tile = tile,
-                                onClick = { openTile(tile) }
-                            )
+                        if (searchResults.tools.isNotEmpty()) {
+                            item(key = "search_tools_header", contentType = "section_header") {
+                                SectionHeader(
+                                    title = stringResource(R.string.home_search_tools_header),
+                                    count = "${searchResults.tools.size}"
+                                )
+                            }
+                            items(
+                                items = searchResults.tools,
+                                key = { "search_tool_${it.route}" },
+                                contentType = { "search_tool_row" }
+                            ) { tile ->
+                                SearchResultCard(
+                                    tile = tile,
+                                    onClick = { openTile(tile) }
+                                )
+                            }
+                        }
+                        if (searchResults.documents.isNotEmpty()) {
+                            item(key = "search_docs_header", contentType = "section_header") {
+                                SectionHeader(
+                                    title = stringResource(R.string.home_search_docs_header),
+                                    count = "${searchResults.documents.size}",
+                                    modifier = Modifier.padding(top = if (searchResults.tools.isNotEmpty()) NexusSpacing.Xxs else 0.dp)
+                                )
+                            }
+                            items(
+                                items = searchResults.documents,
+                                key = { "search_doc_${it.uri}" },
+                                contentType = { "search_doc_row" }
+                            ) { doc ->
+                                SearchResultDocumentRow(
+                                    recent = doc,
+                                    onClick = { openRecent(doc) }
+                                )
+                            }
                         }
                     }
                 } else if (selectedCategory == HomeCategory.ALL) {
-                    // Primary document action right at the top
                     item(key = "open_hero", contentType = "hero") {
                         OpenPdfHeroCard(
                             onClick = { openPdf.launch(arrayOf("application/pdf")) }
                         )
                     }
 
-                    // Balanced quick shortcuts
                     item(key = "quick_actions", contentType = "quick_row") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -437,7 +393,11 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("quick_scan_button"),
-                                onClick = { onNavigate("scan") }
+                                onClick = {
+                                    RecentToolsStore.record(context, "scan")
+                                    recentToolRoutes = RecentToolsStore.list(context)
+                                    onNavigate("scan")
+                                }
                             )
                             QuickActionButton(
                                 title = "Merge",
@@ -448,39 +408,42 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("quick_merge_button"),
-                                onClick = { onToolSelected(PdfTool.MERGE) }
+                                onClick = {
+                                    RecentToolsStore.record(context, PdfTool.MERGE.id)
+                                    recentToolRoutes = RecentToolsStore.list(context)
+                                    onToolSelected(PdfTool.MERGE)
+                                }
                             )
                         }
                     }
 
-                    // Recent files shelf with cached off-thread thumbnails
-                    if (recents.isNotEmpty()) {
-                        item(key = "recents_header", contentType = "section_header") {
-                            SectionHeader(title = "Recent", count = "${recents.size}")
-                        }
-                        item(key = "recents_row", contentType = "recents_carousel") {
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                contentPadding = PaddingValues(end = 2.dp)
-                            ) {
-                                items(
-                                    items = recents,
-                                    key = { it.uri },
-                                    contentType = { "recent_card" }
-                                ) { recent ->
-                                    RecentDocumentCard(
-                                        recent = recent,
-                                        onClick = {
-                                            ViewerLaunch.open(Uri.parse(recent.uri))
-                                            onNavigate("viewer")
-                                        }
-                                    )
-                                }
-                            }
+                    if (recentTools.isNotEmpty()) {
+                        item(key = "recent_tools_strip", contentType = "recent_tools") {
+                            RecentlyUsedToolsStrip(
+                                tools = recentTools,
+                                onToolClick = openTile
+                            )
                         }
                     }
 
-                    // Categorized tool rows emitted directly into LazyColumn for genuine virtualization
+                    if (recents.isNotEmpty()) {
+                        item(key = "recents_header", contentType = "section_header") {
+                            SectionHeader(
+                                title = stringResource(R.string.home_recent_files),
+                                count = "${recents.size}"
+                            )
+                        }
+                        item(key = "recents_list", contentType = "recents_list") {
+                            CompactRecentFilesList(
+                                recents = recents.take(5),
+                                onOpen = openRecent,
+                                onShare = shareRecent,
+                                onInfo = { infoTarget = it },
+                                onRemove = { target -> removeTarget = target }
+                            )
+                        }
+                    }
+
                     orderedCategories.forEach { category ->
                         val pairs = pairsByCategory[category].orEmpty()
                         item(
@@ -501,7 +464,6 @@ fun HomeScreen(
                         }
                     }
                 } else {
-                    // Focused category tab view
                     val pairs = pairsByCategory[selectedCategory].orEmpty()
                     items(
                         items = pairs,
@@ -514,6 +476,8 @@ fun HomeScreen(
             }
         }
     }
+        }
+    }
 
     if (showThemeSheet) {
         ThemePickerSheet(
@@ -524,12 +488,102 @@ fun HomeScreen(
             onDismiss = { showThemeSheet = false }
         )
     }
+
+    val selectedInfo = infoTarget
+    if (selectedInfo != null) {
+        RecentFileInfoDialog(
+            recent = selectedInfo,
+            onOpen = {
+                infoTarget = null
+                openRecent(selectedInfo)
+            },
+            onDismiss = { infoTarget = null }
+        )
+    }
+
+    val pendingRemove = removeTarget
+    if (pendingRemove != null) {
+        AlertDialog(
+            onDismissRequest = { removeTarget = null },
+            containerColor = SurfaceWhite,
+            title = {
+                Text(
+                    text = stringResource(R.string.confirm_remove_recent_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = InkPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.confirm_remove_recent_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkMuted
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        removeTarget = null
+                        RecentFiles.remove(context, pendingRemove.uri)
+                        recents = RecentFiles.list(context)
+                    }
+                ) {
+                    Text(stringResource(R.string.action_remove), color = DangerRed)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { removeTarget = null }) {
+                    Text(stringResource(R.string.action_cancel), color = InkMuted)
+                }
+            }
+        )
+    }
 }
 
-private val NavPillWidth = 64.dp
-private val NavPillHeight = 32.dp
-private val NavBarHeight = 80.dp
-private val NavIconTopPadding = 14.dp
+@Composable
+private fun HomeNavigationRail(
+    selected: HomeCategory,
+    onSelect: (HomeCategory) -> Unit
+) {
+    NavigationRail(
+        containerColor = SurfaceWhite,
+        modifier = Modifier
+            .fillMaxHeight()
+            .statusBarsPadding()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+    ) {
+        Spacer(modifier = Modifier.weight(1f))
+        HomeCategory.entries.forEach { category ->
+            val isSelected = category == selected
+            NavigationRailItem(
+                selected = isSelected,
+                onClick = { onSelect(category) },
+                icon = {
+                    Icon(
+                        imageVector = if (isSelected) category.selectedIcon else category.unselectedIcon,
+                        contentDescription = null
+                    )
+                },
+                label = {
+                    Text(
+                        text = category.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                colors = NavigationRailItemDefaults.colors(
+                    selectedIconColor = PrimaryBlue,
+                    selectedTextColor = PrimaryBlue,
+                    unselectedIconColor = InkMuted,
+                    unselectedTextColor = InkMuted,
+                    indicatorColor = PrimaryBlueSoft
+                ),
+                modifier = Modifier.testTag("nav_tab_${category.name.lowercase()}")
+            )
+        }
+        Spacer(modifier = Modifier.weight(1f))
+    }
+}
 
 @Composable
 private fun HomeBottomBar(
@@ -541,15 +595,20 @@ private fun HomeBottomBar(
     val indicatorPos = remember { Animatable(selectedIndex.toFloat()) }
     val density = LocalDensity.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val reducedMotion = rememberReducedMotion()
 
-    LaunchedEffect(selectedIndex) {
-        indicatorPos.animateTo(
-            targetValue = selectedIndex.toFloat(),
-            animationSpec = spring(
-                dampingRatio = 0.80f,
-                stiffness = 380f
+    LaunchedEffect(selectedIndex, reducedMotion) {
+        if (reducedMotion) {
+            indicatorPos.snapTo(selectedIndex.toFloat())
+        } else {
+            indicatorPos.animateTo(
+                targetValue = selectedIndex.toFloat(),
+                animationSpec = spring(
+                    dampingRatio = 0.80f,
+                    stiffness = 380f
+                )
             )
-        )
+        }
     }
 
     Surface(
@@ -562,13 +621,12 @@ private fun HomeBottomBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .height(NavBarHeight)
+                    .heightIn(min = NavBarMinHeight)
             ) {
                 val tabCount = items.size.coerceAtLeast(1)
                 val slotWidthPx = constraints.maxWidth.toFloat() / tabCount
                 val pillWidthPx = with(density) { NavPillWidth.toPx() }
 
-                // Sliding active indicator pill driven on GPU layer with subtle velocity stretch
                 Box(
                     modifier = Modifier
                         .padding(top = NavIconTopPadding)
@@ -586,12 +644,11 @@ private fun HomeBottomBar(
                         .background(PrimaryBlueSoft, CircleShape)
                 )
 
-                Row(modifier = Modifier.fillMaxSize()) {
+                Row(modifier = Modifier.fillMaxWidth()) {
                     items.forEach { category ->
-                        val isSelected = category == selected
                         HomeBottomBarItem(
                             category = category,
-                            isSelected = isSelected,
+                            isSelected = category == selected,
                             onClick = { onSelect(category) },
                             modifier = Modifier.weight(1f)
                         )
@@ -612,47 +669,32 @@ private fun HomeBottomBarItem(
     val progress = remember { Animatable(if (isSelected) 1f else 0f) }
     val tapPulse = remember { Animatable(0f) }
     var hasInitialized by remember { mutableStateOf(false) }
+    val reducedMotion = rememberReducedMotion()
 
-    LaunchedEffect(isSelected) {
+    LaunchedEffect(isSelected, reducedMotion) {
         if (!hasInitialized) {
             hasInitialized = true
+            return@LaunchedEffect
+        }
+        if (reducedMotion) {
+            progress.snapTo(if (isSelected) 1f else 0f)
+            tapPulse.snapTo(0f)
             return@LaunchedEffect
         }
         coroutineScope {
             launch {
                 progress.animateTo(
                     targetValue = if (isSelected) 1f else 0f,
-                    animationSpec = spring(
-                        dampingRatio = 0.78f,
-                        stiffness = 420f
-                    )
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f)
                 )
             }
             launch {
                 if (isSelected) {
                     tapPulse.snapTo(0f)
-                    tapPulse.animateTo(
-                        targetValue = 1f,
-                        animationSpec = spring(
-                            dampingRatio = 0.82f,
-                            stiffness = 700f
-                        )
-                    )
-                    tapPulse.animateTo(
-                        targetValue = 0f,
-                        animationSpec = spring(
-                            dampingRatio = 0.78f,
-                            stiffness = 360f
-                        )
-                    )
+                    tapPulse.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 700f))
+                    tapPulse.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 360f))
                 } else {
-                    tapPulse.animateTo(
-                        targetValue = 0f,
-                        animationSpec = spring(
-                            dampingRatio = 0.90f,
-                            stiffness = 500f
-                        )
-                    )
+                    tapPulse.animateTo(0f, spring(dampingRatio = 0.90f, stiffness = 500f))
                 }
             }
         }
@@ -660,23 +702,23 @@ private fun HomeBottomBarItem(
 
     val itemColor by animateColorAsState(
         targetValue = if (isSelected) PrimaryBlue else InkMuted,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        animationSpec = if (reducedMotion) {
+            spring(stiffness = Spring.StiffnessHigh)
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        },
         label = "nav_item_color"
     )
 
     val interactionSource = remember { MutableInteractionSource() }
-    val rippleIndication = ripple(
-        bounded = false,
-        radius = 32.dp,
-        color = PrimaryBlue
-    )
+    val rippleIndication = ripple(bounded = false, radius = 32.dp, color = PrimaryBlue)
 
     Column(
         modifier = modifier
-            .fillMaxHeight()
+            .heightIn(min = NavBarMinHeight)
             .selectable(
                 selected = isSelected,
                 onClick = onClick,
@@ -684,7 +726,7 @@ private fun HomeBottomBarItem(
                 interactionSource = interactionSource,
                 indication = rippleIndication
             )
-            .padding(top = NavIconTopPadding)
+            .padding(top = NavIconTopPadding, bottom = 10.dp)
             .testTag("nav_tab_${category.name.lowercase()}"),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -730,8 +772,7 @@ private fun HomeBottomBarItem(
             text = category.label,
             color = itemColor,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                fontSize = 11.sp
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -747,113 +788,49 @@ private fun HomeBottomBarItem(
 }
 
 @Composable
-private fun ToolSearchBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    onClear: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .clip(SearchShape)
-            .background(SurfaceWhite)
-            .border(1.dp, BorderSubtle, SearchShape)
-            .padding(start = 14.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Search,
-            contentDescription = "Search tools",
-            tint = InkMuted,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (query.isEmpty()) {
-                Text(
-                    text = "Search tools...",
-                    style = MaterialTheme.typography.bodyMedium.copy(color = InkMuted),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    color = InkPrimary,
-                    fontWeight = FontWeight.Normal
-                ),
-                cursorBrush = SolidColor(PrimaryBlue),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("home_search_input")
-            )
-        }
-        if (query.isNotEmpty()) {
-            IconButton(onClick = onClear) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Clear search",
-                    tint = InkSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun OpenPdfHeroCard(onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(HeroShape)
+            .clip(RoundedCornerShape(NexusRadii.Card))
             .background(PrimaryBlue)
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 18.dp)
+            .padding(horizontal = 18.dp, vertical = 16.dp)
             .testTag("open_pdf_hero_card"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(46.dp)
+                .size(44.dp)
                 .clip(HeroIconShape)
-                .background(OnPrimary.copy(alpha = 0.18f)),
+                .background(OnPrimary.copy(alpha = 0.16f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Rounded.PictureAsPdf,
                 contentDescription = null,
                 tint = OnPrimary,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(22.dp)
             )
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "Open a PDF",
-                style = MaterialTheme.typography.titleMedium.copy(
-                    color = OnPrimary,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                style = MaterialTheme.typography.titleMedium,
+                color = OnPrimary
             )
             Text(
                 text = "Read, search, and print",
-                style = MaterialTheme.typography.bodySmall.copy(
-                    color = OnPrimary.copy(alpha = 0.85f),
-                    fontSize = 13.sp
-                )
+                style = MaterialTheme.typography.bodySmall,
+                color = OnPrimary.copy(alpha = 0.84f)
             )
         }
         Box(
             modifier = Modifier
                 .size(32.dp)
                 .clip(CircleShape)
-                .background(OnPrimary.copy(alpha = 0.16f)),
+                .background(OnPrimary.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -882,7 +859,7 @@ private fun QuickActionButton(
             .background(SurfaceWhite)
             .border(1.dp, BorderSubtle, CardShape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(11.dp)
     ) {
@@ -903,18 +880,14 @@ private fun QuickActionButton(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    color = InkPrimary,
-                    fontWeight = FontWeight.SemiBold
-                ),
+                style = MaterialTheme.typography.titleSmall,
+                color = InkPrimary,
                 maxLines = 1
             )
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    color = InkMuted,
-                    fontSize = 11.sp
-                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = InkMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -931,92 +904,22 @@ private fun SectionHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 2.dp, end = 2.dp),
+            .padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleSmall.copy(
-                color = InkPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            style = MaterialTheme.typography.titleSmall,
+            color = InkPrimary
         )
         if (count != null) {
             Text(
                 text = count,
-                style = MaterialTheme.typography.labelMedium.copy(color = InkMuted)
+                style = MaterialTheme.typography.labelMedium,
+                color = InkMuted
             )
         }
-    }
-}
-
-@Composable
-private fun RecentDocumentCard(recent: RecentFile, onClick: () -> Unit) {
-    val context = LocalContext.current
-    val cacheKey = remember(recent.uri) { "recent:${recent.uri}@240" }
-    val thumb by produceState<Bitmap?>(initialValue = ThumbCache.get(cacheKey), cacheKey) {
-        if (value == null) {
-            val rendered = withContext(Dispatchers.IO) {
-                try {
-                    PdfEngine.renderPageThumbnail(context, Uri.parse(recent.uri), 0, 240)
-                } catch (e: Exception) {
-                    null
-                }
-            }
-            if (rendered != null) {
-                ThumbCache.put(cacheKey, rendered)
-                value = rendered
-            }
-        }
-    }
-    Column(
-        modifier = Modifier
-            .width(116.dp)
-            .clip(ThumbCardShape)
-            .background(SurfaceWhite)
-            .border(1.dp, BorderSubtle, ThumbCardShape)
-            .clickable(onClick = onClick)
-            .padding(7.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(126.dp)
-                .clip(ThumbInnerShape)
-                .background(SurfaceSubtle),
-            contentAlignment = Alignment.Center
-        ) {
-            val shown = thumb
-            if (shown != null) {
-                val imageBitmap = remember(shown) { shown.asImageBitmap() }
-                Image(
-                    bitmap = imageBitmap,
-                    contentDescription = recent.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.PictureAsPdf,
-                    contentDescription = null,
-                    tint = PdfRed.copy(alpha = 0.55f),
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-        }
-        Text(
-            text = recent.name,
-            style = MaterialTheme.typography.labelMedium.copy(
-                color = InkPrimary,
-                fontWeight = FontWeight.Medium,
-                lineHeight = 14.sp
-            ),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
@@ -1051,7 +954,7 @@ private fun CleanToolCard(
 ) {
     Column(
         modifier = modifier
-            .height(112.dp)
+            .heightIn(min = 108.dp)
             .clip(CardShape)
             .background(SurfaceWhite)
             .border(1.dp, BorderSubtle, CardShape)
@@ -1075,24 +978,19 @@ private fun CleanToolCard(
                 modifier = Modifier.size(19.dp)
             )
         }
+        Spacer(modifier = Modifier.height(10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = tile.title,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    color = InkPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
+                style = MaterialTheme.typography.titleSmall,
+                color = InkPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = tile.description,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    color = InkMuted,
-                    fontSize = 11.5.sp,
-                    lineHeight = 14.sp
-                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = InkMuted,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1111,7 +1009,7 @@ private fun SearchResultCard(tile: HomeTile, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(NexusSpacing.Sm)
     ) {
         val (iconTint, iconBg) = tileToneColors(tile.tone)
         Box(
@@ -1131,13 +1029,15 @@ private fun SearchResultCard(tile: HomeTile, onClick: () -> Unit) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = tile.title,
-                style = MaterialTheme.typography.titleSmall.copy(color = InkPrimary),
+                style = MaterialTheme.typography.titleSmall,
+                color = InkPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = tile.description,
-                style = MaterialTheme.typography.bodySmall.copy(color = InkMuted),
+                text = "${tile.category.label} • ${tile.description}",
+                style = MaterialTheme.typography.bodySmall,
+                color = InkMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1159,13 +1059,13 @@ private fun EmptySearchState(query: String, onClear: () -> Unit) {
             .clip(CardShape)
             .background(SurfaceWhite)
             .border(1.dp, BorderSubtle, CardShape)
-            .padding(28.dp),
+            .padding(NexusSpacing.Xl),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(NexusSpacing.Xs)
     ) {
         Box(
             modifier = Modifier
-                .size(46.dp)
+                .size(44.dp)
                 .clip(CircleShape)
                 .background(SurfaceSubtle),
             contentAlignment = Alignment.Center
@@ -1174,26 +1074,34 @@ private fun EmptySearchState(query: String, onClear: () -> Unit) {
                 imageVector = Icons.Rounded.Search,
                 contentDescription = null,
                 tint = InkMuted,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
         Text(
-            text = "No tools match \"$query\"",
-            style = MaterialTheme.typography.titleSmall.copy(color = InkPrimary)
+            text = stringResource(R.string.home_search_empty_title),
+            style = MaterialTheme.typography.titleSmall,
+            color = InkPrimary
         )
         Text(
-            text = "Try merge, split, compress, or scan",
-            style = MaterialTheme.typography.bodySmall.copy(color = InkMuted)
+            text = "\"$query\" • ${stringResource(R.string.home_search_empty_body)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = InkMuted
         )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = "Clear search",
-            style = MaterialTheme.typography.labelLarge.copy(color = PrimaryBlue),
+        Box(
             modifier = Modifier
+                .padding(top = 4.dp)
                 .minimumInteractiveComponentSize()
                 .clip(ClearChipShape)
+                .background(PrimaryBlueSoft)
                 .clickable(onClick = onClear)
-                .padding(horizontal = 12.dp, vertical = 6.dp)
-        )
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = stringResource(R.string.action_clear),
+                style = MaterialTheme.typography.labelLarge,
+                color = PrimaryBlue
+            )
+        }
     }
 }

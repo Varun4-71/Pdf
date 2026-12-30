@@ -5,6 +5,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -35,12 +36,21 @@ class ViewerState(startPage: Int) {
     var panY by mutableFloatStateOf(0f)
     var rotation by mutableIntStateOf(0)
     var currentPage by mutableIntStateOf(startPage)
+    var scrollOffset by mutableIntStateOf(0)
+    var pendingScrollOffset by mutableIntStateOf(0)
     var colorMode by mutableStateOf(ColorMode.NORMAL)
     var chromeVisible by mutableStateOf(true)
     var fullscreen by mutableStateOf(false)
     var reflow by mutableStateOf(false)
     var reflowTextSize by mutableFloatStateOf(18f)
     var presentation by mutableStateOf(false)
+
+    /** True while actively scrolling/swiping; drives the auto-hiding floating page pill. */
+    var scrolling by mutableStateOf(false)
+    /** Incremented on scroll, scrub, or page jump so the page indicator appears briefly even without dragging. */
+    var scrollPulse by mutableIntStateOf(0)
+    /** Timestamp (System.currentTimeMillis) of the last multi-touch gesture end to suppress accidental taps. */
+    var lastPinchEndMs by mutableLongStateOf(0L)
 
     /** Set to a 0-based page to make the visible view scroll there; the view clears it. */
     var jumpTo by mutableStateOf<Int?>(null)
@@ -49,6 +59,10 @@ class ViewerState(startPage: Int) {
         zoom = 1f
         panX = 0f
         panY = 0f
+    }
+
+    fun pulsePageIndicator() {
+        scrollPulse += 1
     }
 }
 

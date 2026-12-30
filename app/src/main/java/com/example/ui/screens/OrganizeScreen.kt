@@ -28,15 +28,17 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.ArrowForward
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.RotateRight
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -63,6 +65,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.PdfEngine
 import com.example.engine.ThumbnailSession
+import com.example.engine.ToolSessionStore
+import com.example.model.OperationKind
 import com.example.model.PageItem
 import com.example.model.ProcessState
 import com.example.model.SelectedFile
@@ -96,8 +100,9 @@ fun OrganizeScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    var selectedFile by remember { mutableStateOf<SelectedFile?>(null) }
-    val pageItems = remember { mutableStateListOf<PageItem>() }
+    val session = ToolSessionStore.organize
+    val selectedFile = session.selectedFile
+    val pageItems = session.pageItems
     var thumbSession by remember { mutableStateOf<ThumbnailSession?>(null) }
     var processState by remember { mutableStateOf<ProcessState>(ProcessState.Idle) }
     var loadJob by remember { mutableStateOf<Job?>(null) }
@@ -114,9 +119,26 @@ fun OrganizeScreen(
         loadJob?.cancel()
         loadJob = null
         releaseSession()
-        selectedFile = null
+        session.selectedFile = null
         pageItems.clear()
         processState = ProcessState.Idle
+    }
+
+    LaunchedEffect(session.selectedFile?.uri) {
+        val doc = session.selectedFile
+        if (doc != null && thumbSession == null) {
+            val myGen = docGeneration
+            try {
+                val reopened = ThumbnailSession.open(context, doc.uri)
+                if (docGeneration == myGen && session.selectedFile?.uri == doc.uri) {
+                    thumbSession = reopened
+                } else {
+                    reopened?.close()
+                }
+            } catch (_: Exception) {
+                // Keep session metadata; thumbnails degrade gracefully if permission lapsed
+            }
+        }
     }
 
     DisposableEffect(Unit) {
@@ -136,37 +158,37 @@ fun OrganizeScreen(
             loadJob?.cancel()
             releaseSession()
             pageItems.clear()
-            selectedFile = null
+            session.selectedFile = null
             processState = ProcessState.Idle
 
             loadJob = coroutineScope.launch {
                 try {
                     val name = PdfEngine.getFileName(context, uri)
                     val size = PdfEngine.getFileSize(context, uri)
-                    val session = ThumbnailSession.open(context, uri)
+                    val sessionThumb = ThumbnailSession.open(context, uri)
                     ensureActive()
                     if (docGeneration != myGen) {
-                        session?.close()
+                        sessionThumb?.close()
                         return@launch
                     }
 
-                    val pages = session?.pageCount ?: PdfEngine.getPageCount(context, uri)
+                    val pages = sessionThumb?.pageCount ?: PdfEngine.getPageCount(context, uri)
                     ensureActive()
                     if (docGeneration != myGen) {
-                        session?.close()
+                        sessionThumb?.close()
                         return@launch
                     }
 
                     if (pages <= 0) {
-                        session?.close()
+                        sessionThumb?.close()
                         processState = ProcessState.Error(
                             "This PDF has no readable pages. It may be password-protected, damaged, or unsupported."
                         )
                         return@launch
                     }
 
-                    thumbSession = session
-                    selectedFile = SelectedFile(uri, name, size, pages)
+                    thumbSession = sessionThumb
+                    session.selectedFile = SelectedFile(uri, name, size, pages)
                     for (i in 0 until pages) {
                         pageItems.add(PageItem(pageIndex = i, originalPageNumber = i + 1))
                     }
@@ -180,6 +202,34 @@ fun OrganizeScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+
+    fun runOrganize() {
+        val doc = selectedFile ?: return
+        if (pageItems.none { it.isSelected }) return
+        coroutineScope.launch {
+            processState = ProcessState.Processing.indeterminate("Applying reordering and rotations...", OperationKind.ORGANIZE)
+            try {
+                val out = PdfEngine.organizePages(
+                    context = context,
+                    inputUri = doc.uri,
+                    pageItems = pageItems.toList(),
+                    onProgress = { p, msg ->
+                        processState = ProcessState.Processing.determinate(p, msg, OperationKind.ORGANIZE)
+                    }
+                )
+                val newCount = PdfEngine.getPageCount(context, Uri.fromFile(out))
+                processState = ProcessState.Success(
+                    outputFile = out,
+                    outputName = "Organized_${doc.name}",
+                    details = "Successfully saved reorganized document ($newCount pages, ${PdfEngine.formatFileSize(out.length())})",
+                    kind = OperationKind.ORGANIZE,
+                    pageCount = newCount.takeIf { it > 0 }
+                )
+            } catch (e: Exception) {
+                processState = ProcessState.Error(e.localizedMessage ?: "Failed to organize PDF", OperationKind.ORGANIZE)
             }
         }
     }
@@ -302,7 +352,11 @@ fun OrganizeScreen(
                 item {
                     when (val state = processState) {
                         is ProcessState.Processing -> {
-                            ProcessingCard(progress = state.progress, message = state.message)
+                            ProcessingCard(
+                                progress = state.progress,
+                                message = state.message,
+                                kind = state.kind
+                            )
                         }
                         is ProcessState.Success -> {
                             SuccessCard(
@@ -313,7 +367,10 @@ fun OrganizeScreen(
                         is ProcessState.Error -> {
                             ErrorBanner(
                                 message = state.message,
-                                onDismiss = { processState = ProcessState.Idle }
+                                onDismiss = { processState = ProcessState.Idle },
+                                onRetry = if (selectedFile != null && pageItems.any { it.isSelected }) {
+                                    { runOrganize() }
+                                } else null
                             )
                         }
                         else -> {}
@@ -330,29 +387,7 @@ fun OrganizeScreen(
                         .padding(16.dp)
                 ) {
                     GlassButton(
-                        onClick = {
-                            coroutineScope.launch {
-                                processState = ProcessState.Processing(0.1f, "Applying reordering and rotations...")
-                                try {
-                                    val out = PdfEngine.organizePages(
-                                        context = context,
-                                        inputUri = selectedFile!!.uri,
-                                        pageItems = pageItems.toList(),
-                                        onProgress = { p, msg ->
-                                            processState = ProcessState.Processing(p, msg)
-                                        }
-                                    )
-                                    val newCount = PdfEngine.getPageCount(context, Uri.fromFile(out))
-                                    processState = ProcessState.Success(
-                                        outputFile = out,
-                                        outputName = "Organized_${selectedFile!!.name}",
-                                        details = "Successfully saved reorganized document ($newCount pages, ${PdfEngine.formatFileSize(out.length())})"
-                                    )
-                                } catch (e: Exception) {
-                                    processState = ProcessState.Error(e.localizedMessage ?: "Failed to organize PDF")
-                                }
-                            }
-                        },
+                        onClick = { runOrganize() },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("execute_organize_button"),
@@ -360,7 +395,7 @@ fun OrganizeScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.GridView,
+                                imageVector = Icons.Rounded.GridView,
                                 contentDescription = null,
                                 tint = Color.White
                             )
@@ -396,7 +431,10 @@ private fun PageCard(
     GlassCard(
         modifier = Modifier
             .fillMaxWidth()
-            .height(228.dp),
+            .height(228.dp)
+            .semantics {
+                stateDescription = if (isDeleted) "Removed from output" else "Included in output"
+            },
         backgroundColor = if (isDeleted) DangerSoft else SurfaceWhite,
         borderColor = if (isDeleted) DangerRed.copy(alpha = 0.45f) else BorderSubtle
     ) {
@@ -428,8 +466,8 @@ private fun PageCard(
 
                 IconButton(onClick = onToggleDelete) {
                     Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = if (isDeleted) "Restore page" else "Remove page",
+                        imageVector = Icons.Rounded.Delete,
+                        contentDescription = if (isDeleted) "Restore page ${item.originalPageNumber}" else "Remove page ${item.originalPageNumber}",
                         tint = if (isDeleted) DangerRed else TextMuted,
                         modifier = Modifier.size(18.dp)
                     )
@@ -486,8 +524,8 @@ private fun PageCard(
                     enabled = !isFirst
                 ) {
                     Icon(
-                        imageVector = Icons.Default.ArrowBack,
-                        contentDescription = "Move Left",
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Move page ${item.originalPageNumber} left",
                         tint = if (!isFirst) TextPrimary else BorderSubtle,
                         modifier = Modifier.size(18.dp)
                     )
@@ -495,8 +533,8 @@ private fun PageCard(
 
                 IconButton(onClick = onRotate) {
                     Icon(
-                        imageVector = Icons.Default.RotateRight,
-                        contentDescription = "Rotate 90 degrees",
+                        imageVector = Icons.Rounded.RotateRight,
+                        contentDescription = "Rotate page ${item.originalPageNumber} 90 degrees",
                         tint = PrimaryBlue,
                         modifier = Modifier.size(18.dp)
                     )
@@ -507,8 +545,8 @@ private fun PageCard(
                     enabled = !isLast
                 ) {
                     Icon(
-                        imageVector = Icons.Default.ArrowForward,
-                        contentDescription = "Move Right",
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = "Move page ${item.originalPageNumber} right",
                         tint = if (!isLast) TextPrimary else BorderSubtle,
                         modifier = Modifier.size(18.dp)
                     )

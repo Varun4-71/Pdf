@@ -46,6 +46,8 @@ data class BatchJob(
     val name: String,
     val status: JobStatus = JobStatus.QUEUED,
     val progress: Float = 0f,
+    val indeterminate: Boolean = false,
+    val stage: String = "",
     val outputs: List<OutputFile> = emptyList(),
     val error: String? = null
 )
@@ -105,24 +107,37 @@ object BatchManager {
         worker = scope.launch {
             for (job in jobs) {
                 if (activeRunId != runId) return@launch
-                updateJob(runId, job.id) { it.copy(status = JobStatus.RUNNING, progress = 0.03f) }
+                updateJob(runId, job.id) {
+                    it.copy(status = JobStatus.RUNNING, progress = 0f, indeterminate = true, stage = "Starting")
+                }
                 try {
                     val processor = testProcessor
                     val outputs = if (processor != null) {
                         processor(app, operation, options, job) { p ->
                             if (activeRunId == runId) {
-                                updateJob(runId, job.id) { it.copy(progress = p.coerceIn(0f, 0.99f)) }
+                                updateJob(runId, job.id) {
+                                    it.copy(progress = p.coerceIn(0f, 0.99f), indeterminate = false)
+                                }
                             }
                         }
                     } else {
-                        process(app, operation, options, job) { p ->
+                        process(app, operation, options, job) { p, stage ->
                             if (activeRunId == runId) {
-                                updateJob(runId, job.id) { it.copy(progress = p.coerceIn(0f, 0.99f)) }
+                                val hasReal = p != null && p.isFinite()
+                                updateJob(runId, job.id) {
+                                    it.copy(
+                                        progress = if (hasReal) p!!.coerceIn(0f, 0.99f) else it.progress,
+                                        indeterminate = !hasReal,
+                                        stage = stage
+                                    )
+                                }
                             }
                         }
                     }
                     if (activeRunId != runId) return@launch
-                    updateJob(runId, job.id) { it.copy(status = JobStatus.DONE, progress = 1f, outputs = outputs) }
+                    updateJob(runId, job.id) {
+                        it.copy(status = JobStatus.DONE, progress = 1f, indeterminate = false, stage = "Done", outputs = outputs)
+                    }
                 } catch (e: CancellationException) {
                     if (activeRunId == runId) {
                         updateJob(runId, job.id) { it.copy(status = JobStatus.CANCELLED) }
@@ -184,23 +199,31 @@ object BatchManager {
         op: BatchOperation,
         options: BatchOptions,
         job: BatchJob,
-        progress: (Float) -> Unit
+        progress: (Float?, String) -> Unit
     ): List<OutputFile> {
         val base = FileUtils.baseNameOf(job.name)
         PdfEngine.initialize(context)
         when (op) {
             BatchOperation.CONVERT -> {
                 val kind = ConvertRouter.kindOf(job.name, context.contentResolver.getType(job.uri))
-                val file = ConvertRouter.toPdf(context, job.uri, job.name, kind)
+                val determinate = ConvertRouter.supportsDeterminateProgress(kind)
+                if (!determinate) progress(null, "Converting ${kind.label}")
+                val file = ConvertRouter.toPdf(context, job.uri, job.name, kind) { p, stage ->
+                    progress(if (determinate) p else null, stage)
+                }
                 return listOf(OutputFile(file, FileUtils.safeName(base) + ".pdf"))
             }
             BatchOperation.COMPRESS -> {
-                val file = PdfEngine.compressPdf(context, job.uri, options.compression) { p, _ -> progress(p) }
+                val file = PdfEngine.compressPdf(context, job.uri, options.compression) { p, stage ->
+                    progress(p, stage)
+                }
                 return listOf(OutputFile(file, FileUtils.safeName(base) + "_compressed.pdf"))
             }
             BatchOperation.TO_IMAGES -> {
                 val format = if (options.imagesAsPng) "PNG" else "JPG"
-                val images = PdfEngine.convertPdfToImages(context, job.uri, format, 2.0f) { p, _ -> progress(p) }
+                val images = PdfEngine.convertPdfToImages(context, job.uri, format, 2.0f) { p, stage ->
+                    progress(p, stage)
+                }
                 val ext = if (options.imagesAsPng) "png" else "jpg"
                 val outputs = ArrayList<OutputFile>()
                 for ((i, f) in images.withIndex()) {
@@ -209,8 +232,8 @@ object BatchManager {
                 return outputs
             }
             else -> {
+                progress(null, "Preparing document")
                 val local = FileUtils.copyToCache(context, job.uri, "pdf", "batch")
-                progress(0.15f)
                 try {
                     val total = PageOps.pageCountOf(local)
                     if (total <= 0) throw IllegalStateException("This PDF has no readable pages.")
@@ -219,19 +242,24 @@ object BatchManager {
                     val suffix: String
                     when (op) {
                         BatchOperation.WATERMARK -> {
-                            result = PageOps.addWatermark(context, local, all, options.watermark)
+                            result = PageOps.addWatermark(context, local, all, options.watermark) { p, stage ->
+                                progress(p, stage)
+                            }
                             suffix = "_watermarked"
                         }
                         BatchOperation.HEADER_FOOTER -> {
-                            result = PageOps.addHeaderFooter(context, local, all, options.headerFooter, base)
+                            result = PageOps.addHeaderFooter(context, local, all, options.headerFooter, base) { p, stage ->
+                                progress(p, stage)
+                            }
                             suffix = "_stamped"
                         }
                         else -> {
-                            result = PageOps.rotatePages(context, local, all, options.rotateDegrees)
+                            result = PageOps.rotatePages(context, local, all, options.rotateDegrees) { p, stage ->
+                                progress(p, stage)
+                            }
                             suffix = "_rotated"
                         }
                     }
-                    progress(0.95f)
                     return listOf(OutputFile(result, FileUtils.safeName(base) + suffix + ".pdf"))
                 } finally {
                     local.delete()

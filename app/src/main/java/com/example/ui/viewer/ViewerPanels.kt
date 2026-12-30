@@ -34,24 +34,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.Print
-import androidx.compose.material.icons.filled.RotateRight
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Slideshow
-import androidx.compose.material.icons.filled.ZoomIn
-import androidx.compose.material.icons.filled.ZoomOut
-import androidx.compose.material.icons.filled.RotateLeft
-import androidx.compose.material.icons.filled.FormatListNumbered
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FormatListNumbered
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.RotateLeft
+import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Slideshow
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -88,11 +90,12 @@ import com.example.ui.components.AppTextField
 import com.example.ui.components.ChoiceChips
 import com.example.ui.components.LabeledSlider
 import com.example.ui.components.SwitchRow
-import com.example.ui.theme.CyanAccent
-import com.example.ui.theme.RadiantRose
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.DangerRed
+import com.example.ui.theme.InkMuted
+import com.example.ui.theme.InkPrimary
+import com.example.ui.theme.InkSecondary
+import com.example.ui.theme.PrimaryBlue
+import com.example.ui.theme.PrimaryBlueSoft
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -108,7 +111,7 @@ fun BottomPanel(title: String, onClose: () -> Unit, content: @Composable ColumnS
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x520F172A))
+                .background(Color.Black.copy(alpha = 0.36f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -133,13 +136,13 @@ fun BottomPanel(title: String, onClose: () -> Unit, content: @Composable ColumnS
             ) {
                 Text(
                     text = title,
-                    color = TextPrimary,
+                    color = InkPrimary,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(onClick = onClose) {
-                    Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
+                    Icon(imageVector = Icons.Rounded.Close, contentDescription = "Close", tint = InkSecondary)
                 }
             }
             content()
@@ -183,7 +186,7 @@ private fun ThumbCell(session: ViewerSession, index: Int, selected: Boolean, onP
                 .aspectRatio(0.72f)
                 .clip(shape)
                 .background(Color.White)
-                .then(if (selected) Modifier.border(2.dp, CyanAccent, shape) else Modifier),
+                .then(if (selected) Modifier.border(2.dp, PrimaryBlue, shape) else Modifier),
             contentAlignment = Alignment.Center
         ) {
             val shown = bmp
@@ -198,7 +201,7 @@ private fun ThumbCell(session: ViewerSession, index: Int, selected: Boolean, onP
         }
         Text(
             text = "${index + 1}",
-            color = if (selected) CyanAccent else TextMuted,
+            color = if (selected) PrimaryBlue else InkMuted,
             fontSize = 12.sp,
             modifier = Modifier.padding(top = 4.dp)
         )
@@ -270,14 +273,14 @@ fun ContentsPanel(
                             ) {
                                 Text(
                                     text = entry.title,
-                                    color = if (entry.pageIndex >= 0) TextPrimary else TextMuted,
+                                    color = if (entry.pageIndex >= 0) InkPrimary else InkMuted,
                                     fontSize = 14.sp,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
                                 if (entry.pageIndex >= 0) {
-                                    Text(text = "${entry.pageIndex + 1}", color = TextMuted, fontSize = 13.sp)
+                                    Text(text = "${entry.pageIndex + 1}", color = InkMuted, fontSize = 13.sp)
                                 }
                             }
                         }
@@ -286,23 +289,47 @@ fun ContentsPanel(
             }
             1 -> {
                 val marked = bookmarks.contains(currentPage)
+                var confirmRemoveBookmark by remember { mutableStateOf(false) }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onToggleBookmark() }
+                        .heightIn(min = 48.dp)
+                        .clickable {
+                            if (marked) confirmRemoveBookmark = true else onToggleBookmark()
+                        }
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = if (marked) Icons.Default.Delete else Icons.Default.Add,
+                        imageVector = if (marked) Icons.Rounded.Delete else Icons.Rounded.Add,
                         contentDescription = null,
-                        tint = CyanAccent
+                        tint = PrimaryBlue
                     )
                     Spacer(modifier = Modifier.size(10.dp))
                     Text(
                         text = if (marked) "Remove bookmark from page ${currentPage + 1}" else "Bookmark page ${currentPage + 1}",
-                        color = CyanAccent,
+                        color = PrimaryBlue,
                         fontSize = 14.sp
+                    )
+                }
+                if (confirmRemoveBookmark) {
+                    AlertDialog(
+                        onDismissRequest = { confirmRemoveBookmark = false },
+                        title = { Text(stringResource(R.string.confirm_remove_bookmark_title)) },
+                        text = { Text(stringResource(R.string.confirm_remove_bookmark_body)) },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                confirmRemoveBookmark = false
+                                onToggleBookmark()
+                            }) {
+                                Text(stringResource(R.string.action_remove))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { confirmRemoveBookmark = false }) {
+                                Text(stringResource(R.string.action_cancel))
+                            }
+                        }
                     )
                 }
                 if (bookmarks.isEmpty()) {
@@ -319,7 +346,7 @@ fun ContentsPanel(
                                     .clickable { onJump(page) }
                                     .padding(horizontal = 20.dp, vertical = 12.dp)
                             ) {
-                                Text(text = "Page ${page + 1}", color = TextPrimary, fontSize = 14.sp)
+                                Text(text = "Page ${page + 1}", color = InkPrimary, fontSize = 14.sp)
                             }
                         }
                     }
@@ -344,14 +371,14 @@ fun ContentsPanel(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(text = file.name, color = TextPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(text = PdfEngine.formatFileSize(file.sizeBytes), color = TextMuted, fontSize = 12.sp)
+                                    Text(text = file.name, color = InkPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(text = PdfEngine.formatFileSize(file.sizeBytes), color = InkMuted, fontSize = 12.sp)
                                 }
                                 IconButton(onClick = {
                                     pendingAttachment = file.name
                                     saver.launch(file.name)
                                 }) {
-                                    Icon(imageVector = Icons.Default.Download, contentDescription = "Save ${file.name}", tint = CyanAccent)
+                                    Icon(imageVector = Icons.Rounded.Download, contentDescription = "Save ${file.name}", tint = PrimaryBlue)
                                 }
                             }
                         }
@@ -366,7 +393,7 @@ fun ContentsPanel(
 private fun EmptyNote(text: String) {
     Text(
         text = text,
-        color = TextMuted,
+        color = InkMuted,
         fontSize = 13.sp,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp)
     )
@@ -395,11 +422,11 @@ fun SearchResultsPanel(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onPick(index) }
-                            .background(if (index == current) com.example.ui.theme.PrimaryBlueSoft else Color.Transparent)
+                            .background(if (index == current) PrimaryBlueSoft else Color.Transparent)
                             .padding(horizontal = 20.dp, vertical = 10.dp)
                     ) {
-                        Text(text = "Page ${hit.page + 1}", color = CyanAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text(text = hit.snippet, color = TextPrimary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(text = "Page ${hit.page + 1}", color = PrimaryBlue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(text = hit.snippet, color = InkPrimary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -418,15 +445,15 @@ private fun ActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
             .padding(horizontal = 4.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(22.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(22.dp))
         Spacer(modifier = Modifier.size(14.dp))
-        Text(text = label, color = TextPrimary, fontSize = 15.sp)
+        Text(text = label, color = InkPrimary, fontSize = 15.sp)
     }
 }
 
 @Composable
 private fun OptionLabel(text: String) {
-    Text(text = text, color = TextMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    Text(text = text, color = InkMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
@@ -439,7 +466,9 @@ fun OptionsPanel(
     onShare: () -> Unit,
     onSaveCopy: () -> Unit,
     onFullscreen: () -> Unit,
-    onPresent: () -> Unit
+    onPresent: () -> Unit,
+    onFitWidth: () -> Unit = { state.resetZoom() },
+    onFitPage: () -> Unit = { state.viewMode = ViewMode.SINGLE; state.resetZoom() }
 ) {
     BottomPanel(title = "View options", onClose = onClose) {
         Column(
@@ -461,20 +490,23 @@ fun OptionsPanel(
             OptionLabel("Zoom and rotation")
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 IconButton(onClick = { state.zoom = (state.zoom - 0.5f).coerceAtLeast(1f); if (state.zoom <= 1f) state.resetZoom() }) {
-                    Icon(imageVector = Icons.Default.ZoomOut, contentDescription = "Zoom out", tint = TextPrimary)
+                    Icon(imageVector = Icons.Rounded.ZoomOut, contentDescription = "Zoom out", tint = InkPrimary)
                 }
-                Text(text = "${(state.zoom * 100f).roundToInt()}%", color = TextPrimary, fontSize = 14.sp)
+                Text(text = "${(state.zoom * 100f).roundToInt()}%", color = InkPrimary, fontSize = 14.sp)
                 IconButton(onClick = { state.zoom = (state.zoom + 0.5f).coerceAtMost(4f) }) {
-                    Icon(imageVector = Icons.Default.ZoomIn, contentDescription = "Zoom in", tint = TextPrimary)
+                    Icon(imageVector = Icons.Rounded.ZoomIn, contentDescription = "Zoom in", tint = InkPrimary)
                 }
-                TextButton(onClick = { state.resetZoom() }) { Text("Fit to width", color = CyanAccent) }
                 Spacer(modifier = Modifier.weight(1f))
                 IconButton(onClick = { state.rotation = (state.rotation + 270) % 360 }) {
-                    Icon(imageVector = Icons.Default.RotateLeft, contentDescription = "Rotate left", tint = TextPrimary)
+                    Icon(imageVector = Icons.Rounded.RotateLeft, contentDescription = "Rotate left", tint = InkPrimary)
                 }
                 IconButton(onClick = { state.rotation = (state.rotation + 90) % 360 }) {
-                    Icon(imageVector = Icons.Default.RotateRight, contentDescription = "Rotate right", tint = TextPrimary)
+                    Icon(imageVector = Icons.Rounded.RotateRight, contentDescription = "Rotate right", tint = InkPrimary)
                 }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { onFitWidth() }) { Text("Fit to width", color = PrimaryBlue) }
+                TextButton(onClick = { onFitPage() }) { Text("Fit to page", color = PrimaryBlue) }
             }
             OptionLabel("Appearance")
             ChoiceChips(
@@ -498,12 +530,12 @@ fun OptionsPanel(
                     valueText = "${state.reflowTextSize.roundToInt()} sp"
                 )
             }
-            ActionRow(Icons.Default.FormatListNumbered, "Go to page (1 to $pageCount)", onGoTo)
-            ActionRow(Icons.Default.Slideshow, "Start slide show", onPresent)
-            ActionRow(Icons.Default.Fullscreen, if (state.fullscreen) "Leave full screen" else "Full screen", onFullscreen)
-            ActionRow(Icons.Default.Print, "Print", onPrint)
-            ActionRow(Icons.Default.Share, "Share PDF", onShare)
-            ActionRow(Icons.Default.Download, "Save a copy", onSaveCopy)
+            ActionRow(Icons.Rounded.FormatListNumbered, "Go to page (1 to $pageCount)", onGoTo)
+            ActionRow(Icons.Rounded.Slideshow, "Start slide show", onPresent)
+            ActionRow(Icons.Rounded.Fullscreen, if (state.fullscreen) "Leave full screen" else "Full screen", onFullscreen)
+            ActionRow(Icons.Rounded.Print, "Print", onPrint)
+            ActionRow(Icons.Rounded.Share, "Share PDF", onShare)
+            ActionRow(Icons.Rounded.Download, "Save a copy", onSaveCopy)
         }
     }
 }
@@ -518,7 +550,7 @@ fun GoToPageDialog(pageCount: Int, onDismiss: () -> Unit, onGo: (Int) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SurfaceWhite,
-        title = { Text("Go to page", color = TextPrimary) },
+        title = { Text("Go to page", color = InkPrimary) },
         text = {
             AppTextField(
                 value = text,
@@ -529,11 +561,11 @@ fun GoToPageDialog(pageCount: Int, onDismiss: () -> Unit, onGo: (Int) -> Unit) {
         },
         confirmButton = {
             TextButton(enabled = valid, onClick = { if (number != null) onGo(number - 1) }) {
-                Text("Go", color = if (valid) CyanAccent else TextMuted)
+                Text("Go", color = if (valid) PrimaryBlue else InkMuted)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = TextSecondary) }
+            TextButton(onClick = onDismiss) { Text("Cancel", color = InkSecondary) }
         }
     )
 }
@@ -552,7 +584,7 @@ fun PrintDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SurfaceWhite,
-        title = { Text("Print", color = TextPrimary) },
+        title = { Text("Print", color = InkPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ChoiceChips(
@@ -574,7 +606,7 @@ fun PrintDialog(
                 SwitchRow(label = "Include annotations", checked = annotations, onChange = { annotations = it })
                 val problem = error
                 if (problem != null) {
-                    Text(text = problem, color = RadiantRose, fontSize = 13.sp)
+                    Text(text = problem, color = DangerRed, fontSize = 13.sp)
                 }
             }
         },
@@ -590,10 +622,10 @@ fun PrintDialog(
                 } catch (e: IllegalArgumentException) {
                     error = e.message
                 }
-            }) { Text("Print", color = CyanAccent) }
+            }) { Text("Print", color = PrimaryBlue) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = TextSecondary) }
+            TextButton(onClick = onDismiss) { Text("Cancel", color = InkSecondary) }
         }
     )
 }
@@ -604,7 +636,7 @@ fun PasswordDialog(wrong: Boolean, onSubmit: (String) -> Unit, onCancel: () -> U
     AlertDialog(
         onDismissRequest = onCancel,
         containerColor = SurfaceWhite,
-        title = { Text("This PDF is password protected", color = TextPrimary) },
+        title = { Text("This PDF is password protected", color = InkPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 androidx.compose.material3.OutlinedTextField(
@@ -615,27 +647,27 @@ fun PasswordDialog(wrong: Boolean, onSubmit: (String) -> Unit, onCancel: () -> U
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedBorderColor = CyanAccent,
+                        focusedTextColor = InkPrimary,
+                        unfocusedTextColor = InkPrimary,
+                        focusedBorderColor = PrimaryBlue,
                         unfocusedBorderColor = com.example.ui.theme.BorderStrong,
-                        focusedLabelColor = CyanAccent,
-                        unfocusedLabelColor = TextMuted,
-                        cursorColor = CyanAccent
+                        focusedLabelColor = PrimaryBlue,
+                        unfocusedLabelColor = InkMuted,
+                        cursorColor = PrimaryBlue
                     )
                 )
                 if (wrong) {
-                    Text(text = "That password is not correct. Try again.", color = RadiantRose, fontSize = 13.sp)
+                    Text(text = "That password is not correct. Try again.", color = DangerRed, fontSize = 13.sp)
                 }
             }
         },
         confirmButton = {
             TextButton(enabled = password.isNotEmpty(), onClick = { onSubmit(password) }) {
-                Text("Open", color = if (password.isNotEmpty()) CyanAccent else TextMuted)
+                Text("Open", color = if (password.isNotEmpty()) PrimaryBlue else InkMuted)
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) { Text("Cancel", color = TextSecondary) }
+            TextButton(onClick = onCancel) { Text("Cancel", color = InkSecondary) }
         }
     )
 }
@@ -657,12 +689,20 @@ fun ReflowView(
     val lastIndex = max(0, session.pageCount - 1)
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = state.currentPage.coerceIn(0, lastIndex))
     LaunchedEffect(listState) {
-        snapshotFlow { listState.firstVisibleItemIndex }.collect { state.currentPage = it }
+        snapshotFlow {
+            Triple(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, listState.isScrollInProgress)
+        }.collect { (page, offset, inProgress) ->
+            state.currentPage = page
+            state.scrollOffset = offset
+            state.scrolling = inProgress
+            if (inProgress) state.pulsePageIndicator()
+        }
     }
     LaunchedEffect(state.jumpTo) {
         val target = state.jumpTo
         if (target != null) {
             listState.scrollToItem(target.coerceIn(0, lastIndex))
+            state.pulsePageIndicator()
             state.jumpTo = null
         }
     }

@@ -17,10 +17,10 @@ import com.example.engine.ThemeMode
 import com.example.engine.ThemeStore
 
 val AppShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(24.dp)
+    small = RoundedCornerShape(NexusRadii.Small),
+    medium = RoundedCornerShape(NexusRadii.Button),
+    large = RoundedCornerShape(NexusRadii.Card),
+    extraLarge = RoundedCornerShape(NexusRadii.Sheet)
 )
 
 @Composable
@@ -41,6 +41,9 @@ fun MyApplicationTheme(
 
     val palette = remember(preset, isDark) { buildPalette(preset, isDark) }
     val colorScheme = remember(palette) {
+        val onSecondary = readableContentColorOn(palette.indigoAccent)
+        val onTertiary = readableContentColorOn(palette.tealAccent)
+        val onError = readableContentColorOn(palette.dangerRed)
         if (palette.isDark) {
             darkColorScheme(
                 primary = palette.primaryBlue,
@@ -48,11 +51,11 @@ fun MyApplicationTheme(
                 primaryContainer = palette.primaryBlueSoft,
                 onPrimaryContainer = palette.primaryBlue,
                 secondary = palette.indigoAccent,
-                onSecondary = palette.onPrimary,
+                onSecondary = onSecondary,
                 secondaryContainer = palette.indigoSoft,
                 onSecondaryContainer = palette.indigoAccent,
                 tertiary = palette.tealAccent,
-                onTertiary = palette.onPrimary,
+                onTertiary = onTertiary,
                 tertiaryContainer = palette.tealSoft,
                 onTertiaryContainer = palette.tealAccent,
                 background = palette.appBackground,
@@ -64,7 +67,7 @@ fun MyApplicationTheme(
                 outline = palette.borderStrong,
                 outlineVariant = palette.borderSubtle,
                 error = palette.dangerRed,
-                onError = palette.onPrimary,
+                onError = onError,
                 errorContainer = palette.dangerSoft,
                 onErrorContainer = palette.dangerRed
             )
@@ -75,11 +78,11 @@ fun MyApplicationTheme(
                 primaryContainer = palette.primaryBlueSoft,
                 onPrimaryContainer = palette.primaryBlueDark,
                 secondary = palette.indigoAccent,
-                onSecondary = palette.onPrimary,
+                onSecondary = onSecondary,
                 secondaryContainer = palette.indigoSoft,
                 onSecondaryContainer = palette.indigoAccent,
                 tertiary = palette.tealAccent,
-                onTertiary = palette.onPrimary,
+                onTertiary = onTertiary,
                 tertiaryContainer = palette.tealSoft,
                 onTertiaryContainer = palette.tealAccent,
                 background = palette.appBackground,
@@ -91,7 +94,7 @@ fun MyApplicationTheme(
                 outline = palette.borderStrong,
                 outlineVariant = palette.borderSubtle,
                 error = palette.dangerRed,
-                onError = palette.onPrimary,
+                onError = onError,
                 errorContainer = palette.dangerSoft,
                 onErrorContainer = palette.dangerRed
             )

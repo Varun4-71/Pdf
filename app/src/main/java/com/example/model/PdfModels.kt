@@ -1,70 +1,73 @@
 package com.example.model
 
 import android.net.Uri
-import androidx.compose.ui.graphics.Color
 import java.io.File
+
+enum class PdfToolAccent {
+    PRIMARY, INDIGO, SUCCESS, WARNING, DANGER, TEAL, VIOLET
+}
 
 enum class PdfTool(
     val id: String,
     val title: String,
     val shortDescription: String,
-    val accentColor: Color,
+    val accent: PdfToolAccent,
     val badge: String
 ) {
     MERGE(
         id = "merge",
         title = "Merge PDFs",
         shortDescription = "Combine multiple PDF documents into a single document",
-        accentColor = Color(0xFF2563EB),
+        accent = PdfToolAccent.PRIMARY,
         badge = "1"
     ),
     SPLIT(
         id = "split",
         title = "Split PDF",
         shortDescription = "Extract specific page ranges or split into parts",
-        accentColor = Color(0xFF4F46E5),
+        accent = PdfToolAccent.INDIGO,
         badge = "2"
     ),
     COMPRESS(
         id = "compress",
         title = "Compress PDF",
         shortDescription = "Reduce file size with optimized compression presets",
-        accentColor = Color(0xFF059669),
+        accent = PdfToolAccent.SUCCESS,
         badge = "3"
     ),
     EDIT_METADATA(
         id = "metadata",
         title = "Edit PDF / Metadata",
         shortDescription = "View and modify Title, Author, Subject & Keywords",
-        accentColor = Color(0xFFD97706),
+        accent = PdfToolAccent.WARNING,
         badge = "4"
     ),
     IMAGES_TO_PDF(
         id = "images_to_pdf",
         title = "Images to PDF",
         shortDescription = "Convert JPG & PNG images into a clean PDF document",
-        accentColor = Color(0xFFDC2626),
+        accent = PdfToolAccent.DANGER,
         badge = "5"
     ),
     PDF_TO_IMAGES(
         id = "pdf_to_images",
         title = "PDF to Images",
         shortDescription = "Render and export PDF pages as high-res images",
-        accentColor = Color(0xFF0D9488),
+        accent = PdfToolAccent.TEAL,
         badge = "6"
     ),
     ORGANIZE_PAGES(
         id = "organize",
         title = "Organize / Reorder",
         shortDescription = "Visually reorder, rotate 90°, or remove pages",
-        accentColor = Color(0xFF4F46E5),
+        accent = PdfToolAccent.INDIGO,
         badge = "7"
     ),
     ADD_PAGE_NUMBERS(
         id = "page_numbers",
         title = "Add Page Numbers",
         shortDescription = "Stamp custom page numbers with position and formatting",
-        accentColor = Color(0xFF7C3AED),
+        accent = PdfToolAccent.VIOLET,
         badge = "8"
     )
 }
@@ -123,15 +126,69 @@ enum class PageNumberFormat(val template: String, val preview: String) {
     ONLY_N("{n}", "1")
 }
 
+/** Operation families used by the shared Nexus processing animation system. */
+enum class OperationKind(val label: String) {
+    CONVERT("Converting"),
+    COMPRESS("Compressing"),
+    MERGE("Merging"),
+    SPLIT("Splitting"),
+    ORGANIZE("Organizing"),
+    PAGE_OPS("Updating pages"),
+    IMAGE_TO_PDF("Binding images"),
+    PDF_TO_IMAGES("Rendering pages"),
+    BATCH("Batch queue")
+}
+
 sealed class ProcessState {
     object Idle : ProcessState()
-    data class Processing(val progress: Float, val message: String) : ProcessState()
+
+    /**
+     * Active processing state.
+     * [progress] is `null` when an operation cannot report a truthful percentage (indeterminate),
+     * or a real fraction in `0f..1f` reported by the engine (determinate).
+     */
+    data class Processing(
+        val progress: Float? = null,
+        val message: String,
+        val kind: OperationKind = OperationKind.PAGE_OPS
+    ) : ProcessState() {
+        val isIndeterminate: Boolean
+            get() = progress == null || !progress.isFinite()
+
+        val clampedProgress: Float?
+            get() = progress?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+
+        companion object {
+            fun indeterminate(
+                stage: String,
+                kind: OperationKind = OperationKind.PAGE_OPS
+            ): Processing = Processing(progress = null, message = stage, kind = kind)
+
+            fun determinate(
+                fraction: Float,
+                stage: String,
+                kind: OperationKind = OperationKind.PAGE_OPS
+            ): Processing = Processing(
+                progress = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else null,
+                message = stage,
+                kind = kind
+            )
+        }
+    }
+
     data class Success(
         val outputFile: File,
         val outputName: String,
         val details: String,
         val isImageCollection: Boolean = false,
-        val imageFiles: List<File> = emptyList()
+        val imageFiles: List<File> = emptyList(),
+        val kind: OperationKind = OperationKind.PAGE_OPS,
+        val pageCount: Int? = null
     ) : ProcessState()
-    data class Error(val message: String) : ProcessState()
+
+    data class Error(
+        val message: String,
+        val kind: OperationKind = OperationKind.PAGE_OPS
+    ) : ProcessState()
 }
+

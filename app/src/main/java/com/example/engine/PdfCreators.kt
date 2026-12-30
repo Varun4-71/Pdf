@@ -74,9 +74,11 @@ object PdfCreators {
         context: Context,
         text: String,
         options: TextPdfOptions,
-        baseName: String
+        baseName: String,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
     ): File = withContext(Dispatchers.IO) {
         if (text.isBlank()) throw IllegalArgumentException("There is no text to convert.")
+        onProgress(0f, "Preparing text layout")
         val out = FileUtils.newFile(context, baseName, "pdf")
         val w = if (options.landscape) options.pageSize.heightPt else options.pageSize.widthPt
         val h = if (options.landscape) options.pageSize.widthPt else options.pageSize.heightPt
@@ -91,8 +93,13 @@ object PdfCreators {
             val width = flow.contentWidth.roundToInt().coerceAtLeast(60)
             val lineHeight = options.fontSizePt * options.lineSpacing
             val normalized = text.replace("\r\n", "\n").replace('\r', '\n').replace("\t", "    ")
+            val lines = normalized.split('\n')
+            val totalSteps = (lines.size + 1).coerceAtLeast(1)
             flow.newPage()
-            for (line in normalized.split('\n')) {
+            for ((idx, line) in lines.withIndex()) {
+                if (idx % 20 == 0) {
+                    onProgress(idx.toFloat() / totalSteps, "Laying out line ${idx + 1} of ${lines.size}")
+                }
                 if (line.isEmpty()) {
                     flow.ensureSpace(lineHeight)
                     flow.y += lineHeight
@@ -104,8 +111,10 @@ object PdfCreators {
                     .build()
                 flow.drawLayout(layout, flow.marginL)
             }
+            onProgress(lines.size.toFloat() / totalSteps, "Saving PDF")
             flow.finish()
             FileOutputStream(out).use { pdf.writeTo(it) }
+            onProgress(1f, "Done")
         } finally {
             pdf.close()
         }
@@ -114,19 +123,28 @@ object PdfCreators {
 
     // ---------------------------------------------------------------- blank
 
-    suspend fun blankPdf(context: Context, options: BlankPdfOptions): File = withContext(Dispatchers.IO) {
+    suspend fun blankPdf(
+        context: Context,
+        options: BlankPdfOptions,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ): File = withContext(Dispatchers.IO) {
         val count = options.pages.coerceIn(1, 500)
+        onProgress(0f, "Creating blank pages")
         val out = FileUtils.newFile(context, "Blank", "pdf")
         val w = if (options.landscape) options.pageSize.heightPt else options.pageSize.widthPt
         val h = if (options.landscape) options.pageSize.widthPt else options.pageSize.heightPt
         val pdf = PdfDocument()
         try {
+            val totalSteps = (count + 1).coerceAtLeast(1)
             for (i in 1..count) {
+                onProgress((i - 1).toFloat() / totalSteps, "Creating page $i of $count")
                 val page = pdf.startPage(PdfDocument.PageInfo.Builder(w, h, i).create())
                 drawTemplate(page.canvas, w, h, options.template)
                 pdf.finishPage(page)
             }
+            onProgress(count.toFloat() / totalSteps, "Saving PDF")
             FileOutputStream(out).use { pdf.writeTo(it) }
+            onProgress(1f, "Done")
         } finally {
             pdf.close()
         }
@@ -188,8 +206,9 @@ object PdfCreators {
         val out = FileUtils.newFile(context, baseName, "pdf")
         val doc = PDDocument()
         try {
+            val totalSteps = (images.size + 1).coerceAtLeast(1)
             for ((index, input) in images.withIndex()) {
-                onProgress(index.toFloat() / images.size, "Adding image ${index + 1} of ${images.size}")
+                onProgress(index.toFloat() / totalSteps, "Adding image ${index + 1} of ${images.size}")
                 val bmp = loadPrepared(context, input, options.maxDimension)
                     ?: throw IOException("Image ${index + 1} could not be read.")
                 try {
@@ -198,8 +217,9 @@ object PdfCreators {
                     bmp.recycle()
                 }
             }
-            onProgress(0.95f, "Saving PDF")
+            onProgress(images.size.toFloat() / totalSteps, "Saving PDF")
             doc.save(out)
+            onProgress(1f, "Done")
         } finally {
             doc.close()
         }
