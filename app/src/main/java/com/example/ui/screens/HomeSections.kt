@@ -82,6 +82,7 @@ import com.example.engine.RecentFile
 import com.example.ui.components.ThumbCache
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.DangerRed
+import com.example.ui.theme.GlassNestedRowSurface
 import com.example.ui.theme.InkMuted
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
@@ -91,6 +92,7 @@ import com.example.ui.theme.NexusSpacing
 import com.example.ui.theme.PdfRed
 import com.example.ui.theme.PrimaryBlue
 import com.example.ui.theme.PrimaryBlueSoft
+import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.SurfaceSubtle
 import com.example.ui.theme.SurfaceWhite
 import kotlinx.coroutines.Dispatchers
@@ -102,8 +104,8 @@ import java.util.Date
 internal fun HomeTopHeader(
     title: String,
     searchExpanded: Boolean,
-    onOpenTheme: () -> Unit,
-    onToggleSearch: () -> Unit
+    onToggleSearch: () -> Unit,
+    onOpenTheme: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
@@ -122,29 +124,30 @@ internal fun HomeTopHeader(
                 .weight(1f)
                 .padding(horizontal = 2.dp)
         )
-        // Theme button immediately left of Search button at far right
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            IconButton(
-                onClick = onOpenTheme,
-                modifier = Modifier.testTag("theme_picker_button")
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(SurfaceWhite)
-                        .border(1.dp, BorderSubtle, CircleShape),
-                    contentAlignment = Alignment.Center
+            if (onOpenTheme != null) {
+                IconButton(
+                    onClick = onOpenTheme,
+                    modifier = Modifier.testTag("theme_picker_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Palette,
-                        contentDescription = stringResource(R.string.home_choose_theme),
-                        tint = PrimaryBlue,
-                        modifier = Modifier.size(19.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(GlassNestedRowSurface)
+                            .border(1.dp, BorderSubtle, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = stringResource(R.string.home_choose_theme),
+                            tint = PrimaryBlue,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                 }
             }
             IconButton(
@@ -155,7 +158,7 @@ internal fun HomeTopHeader(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
-                        .background(if (searchExpanded) PrimaryBlueSoft else SurfaceWhite)
+                        .background(if (searchExpanded) PrimaryBlueSoft else GlassNestedRowSurface)
                         .border(
                             width = 1.dp,
                             color = if (searchExpanded) PrimaryBlue.copy(alpha = 0.5f) else BorderSubtle,
@@ -215,7 +218,7 @@ internal fun ExpandableHomeSearch(
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(NexusRadii.Button))
-                .background(SurfaceWhite)
+                .background(GlassNestedRowSurface)
                 .border(1.dp, PrimaryBlue.copy(alpha = 0.35f), RoundedCornerShape(NexusRadii.Button))
                 .padding(start = 14.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -321,7 +324,7 @@ internal fun RecentlyUsedToolsStrip(
                         )
                         .minimumInteractiveComponentSize()
                         .clip(pillShape)
-                        .background(SurfaceSubtle)
+                        .background(GlassNestedRowSurface)
                         .border(1.dp, BorderSubtle, pillShape)
                         .clickable { onToolClick(tile) }
                         .padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
@@ -378,7 +381,7 @@ internal fun CompactRecentFilesList(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(NexusRadii.Card))
-            .background(SurfaceWhite)
+            .background(GlassNestedRowSurface)
             .border(1.dp, BorderSubtle, RoundedCornerShape(NexusRadii.Card))
     ) {
         recents.forEachIndexed { index, recent ->
@@ -499,7 +502,7 @@ internal fun RecentDocumentRow(
             DropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
-                containerColor = SurfaceWhite
+                containerColor = SurfaceElevated
             ) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.action_open), color = InkPrimary) },
@@ -554,7 +557,7 @@ internal fun RecentFileInfoDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceWhite,
+        containerColor = SurfaceElevated,
         title = {
             Text(
                 text = stringResource(R.string.home_file_info_title),
@@ -615,7 +618,7 @@ internal fun SearchResultDocumentRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(NexusRadii.Card))
-            .background(SurfaceWhite)
+            .background(GlassNestedRowSurface)
             .border(1.dp, BorderSubtle, RoundedCornerShape(NexusRadii.Card))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),

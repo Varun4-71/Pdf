@@ -41,7 +41,16 @@ data class AppPalette(
     val inkMuted: Color,
     val glassSurfaceDark: Color,
     val brandHighlight: Color = Color(0xFFCEF988),
-    val brandDeep: Color = Color(0xFF09250A)
+    val brandDeep: Color = Color(0xFF09250A),
+    val glassFill: Color = GlassTokens.GlassFill,
+    val glassFallbackFill: Color = GlassTokens.GlassFillFallback,
+    val glassBorderStart: Color = GlassTokens.GlassBorderTopLeft,
+    val glassBorderEnd: Color = GlassTokens.GlassBorderBottomRight,
+    val glassTopHighlight: Color = GlassTokens.GlassTopHighlight,
+    val nestedRowSurface: Color = GlassTokens.NestedRowDark,
+    val orbPrimary: Color = GlassTokens.OrbIndigo,
+    val orbSecondary: Color = GlassTokens.OrbCyan,
+    val ambientShadow: Color = GlassTokens.AmbientShadowColor
 )
 
 fun buildPalette(preset: AppThemePreset, isDark: Boolean): AppPalette {
@@ -116,41 +125,29 @@ fun buildPalette(preset: AppThemePreset, isDark: Boolean): AppPalette {
             inkPrimary = if (preset == AppThemePreset.NEXUS) Color(0xFF09250A) else Color(0xFF0F172A),
             inkSecondary = if (preset == AppThemePreset.NEXUS) Color(0xFF334D34) else Color(0xFF475569),
             inkMuted = if (preset == AppThemePreset.NEXUS) Color(0xFF536B54) else Color(0xFF64748B),
-            glassSurfaceDark = if (preset == AppThemePreset.NEXUS) Color(0xFFE1E8D8) else Color(0xFFE8EDF5)
+            glassSurfaceDark = if (preset == AppThemePreset.NEXUS) Color(0xFFE1E8D8) else Color(0xFFE8EDF5),
+            glassFill = surface.copy(alpha = 0.78f),
+            glassFallbackFill = surface,
+            glassBorderStart = borderStrong.copy(alpha = 0.75f),
+            glassBorderEnd = border.copy(alpha = 0.45f),
+            glassTopHighlight = Color.White.copy(alpha = 0.75f),
+            nestedRowSurface = surface,
+            orbPrimary = Color.Transparent,
+            orbSecondary = Color.Transparent,
+            ambientShadow = Color.Black.copy(alpha = 0.10f)
         )
     } else {
-        val (bg, surface, subtle, elevated, border, borderStrong) = when (preset) {
-            AppThemePreset.NEXUS -> SurfaceTokens(
-                Color(0xFF091A0A), Color(0xFF102811), Color(0xFF183619),
-                Color(0xFF0D210E), Color(0xFF244725), Color(0xFF356037)
-            )
-            AppThemePreset.COBALT -> SurfaceTokens(
-                Color(0xFF0B1120), Color(0xFF131C2E), Color(0xFF1B263B),
-                Color(0xFF101829), Color(0xFF233047), Color(0xFF33435E)
-            )
-            AppThemePreset.EMERALD -> SurfaceTokens(
-                Color(0xFF091412), Color(0xFF11201C), Color(0xFF182C26),
-                Color(0xFF0D1A17), Color(0xFF223B34), Color(0xFF315249)
-            )
-            AppThemePreset.INDIGO -> SurfaceTokens(
-                Color(0xFF0C1021), Color(0xFF151A30), Color(0xFF1E2542),
-                Color(0xFF101528), Color(0xFF283054), Color(0xFF3A446E)
-            )
-            AppThemePreset.AMBER -> SurfaceTokens(
-                Color(0xFF14110E), Color(0xFF1E1A15), Color(0xFF29231C),
-                Color(0xFF191511), Color(0xFF362E25), Color(0xFF4A3F32)
-            )
-            AppThemePreset.ROSE -> SurfaceTokens(
-                Color(0xFF160E12), Color(0xFF22161C), Color(0xFF2E1E26),
-                Color(0xFF1C1217), Color(0xFF3C2832), Color(0xFF523644)
-            )
-            AppThemePreset.SLATE -> SurfaceTokens(
-                Color(0xFF0F1115), Color(0xFF181B21), Color(0xFF22262E),
-                Color(0xFF13161B), Color(0xFF2B303A), Color(0xFF3E4552)
-            )
-        }
+        // Unified VisionOS deep obsidian canvas (#090B10) with crisp nested surfaces across dark presets
+        val (bg, surface, subtle, elevated, border, borderStrong) = SurfaceTokens(
+            bg = GlassTokens.ObsidianCanvas,
+            surface = Color(0xFF0F121C),
+            subtle = Color(0xFF171B29),
+            elevated = GlassTokens.ElevatedDark,
+            border = Color(0x1FFFFFFF),
+            borderStrong = Color(0x38FFFFFF)
+        )
         val (primary, primaryDark, primarySoft, onPrimary) = when (preset) {
-            AppThemePreset.NEXUS -> PrimaryTokens(Color(0xFFCEF988), Color(0xFFB6E866), Color(0xFF1F3E1E), Color(0xFF09250A))
+            AppThemePreset.NEXUS -> PrimaryTokens(Color(0xFFCEF988), Color(0xFFB6E866), Color(0xFF1A2F1C), Color(0xFF09250A))
             AppThemePreset.COBALT -> PrimaryTokens(Color(0xFF3B82F6), Color(0xFF2563EB), Color(0xFF172554), Color.White)
             AppThemePreset.EMERALD -> PrimaryTokens(Color(0xFF10B981), Color(0xFF059669), Color(0xFF064E3B), Color.White)
             AppThemePreset.INDIGO -> PrimaryTokens(Color(0xFF6366F1), Color(0xFF4F46E5), Color(0xFF1E1B4B), Color.White)
@@ -171,25 +168,35 @@ fun buildPalette(preset: AppThemePreset, isDark: Boolean): AppPalette {
             primaryBlueSoft = primarySoft,
             onPrimary = onPrimary,
             pdfRed = Color(0xFFF87171),
-            pdfRedSoft = Color(0xFF3F1518),
+            pdfRedSoft = Color(0xFF36161B),
             indigoAccent = Color(0xFF818CF8),
-            indigoSoft = Color(0xFF1E1F47),
+            indigoSoft = Color(0xFF1C1F42),
             violetAccent = Color(0xFFA78BFA),
-            violetSoft = Color(0xFF281C45),
+            violetSoft = Color(0xFF251A42),
             successGreen = if (preset == AppThemePreset.NEXUS) Color(0xFF6FE296) else Color(0xFF34D399),
-            successSoft = if (preset == AppThemePreset.NEXUS) Color(0xFF11351F) else Color(0xFF0C3128),
+            successSoft = if (preset == AppThemePreset.NEXUS) Color(0xFF112D1E) else Color(0xFF0C2B25),
             warningAmber = Color(0xFFFBBF24),
-            warningSoft = Color(0xFF3B2809),
+            warningSoft = Color(0xFF34240B),
             dangerRed = Color(0xFFF87171),
-            dangerSoft = Color(0xFF3F1518),
+            dangerSoft = Color(0xFF36161B),
             tealAccent = Color(0xFF2DD4BF),
-            tealSoft = Color(0xFF0D2F2D),
+            tealSoft = Color(0xFF0E2B2E),
             slateAccent = Color(0xFFCBD5E1),
-            slateSoft = Color(0xFF1E293B),
-            inkPrimary = if (preset == AppThemePreset.NEXUS) Color(0xFFF1F7EA) else Color(0xFFF1F5F9),
-            inkSecondary = if (preset == AppThemePreset.NEXUS) Color(0xFFC8D8BE) else Color(0xFFCBD5E1),
-            inkMuted = if (preset == AppThemePreset.NEXUS) Color(0xFF93AA8B) else Color(0xFF94A3B8),
-            glassSurfaceDark = if (preset == AppThemePreset.NEXUS) Color(0xFF183619) else Color(0xFF1E293B)
+            slateSoft = Color(0xFF1C2333),
+            // High-contrast WCAG AA+ text tokens over #090B10 and rgba(15, 18, 28, 0.75)
+            inkPrimary = Color(0xFFF8FAFC),
+            inkSecondary = Color(0xFFCBD5E1),
+            inkMuted = Color(0xFF94A3B8),
+            glassSurfaceDark = GlassTokens.NestedRowDark,
+            glassFill = GlassTokens.GlassFill,
+            glassFallbackFill = GlassTokens.GlassFillFallback,
+            glassBorderStart = GlassTokens.GlassBorderTopLeft,
+            glassBorderEnd = GlassTokens.GlassBorderBottomRight,
+            glassTopHighlight = GlassTokens.GlassTopHighlight,
+            nestedRowSurface = GlassTokens.NestedRowDark,
+            orbPrimary = GlassTokens.OrbIndigo,
+            orbSecondary = GlassTokens.OrbCyan,
+            ambientShadow = GlassTokens.AmbientShadowColor
         )
     }
 }
@@ -363,3 +370,18 @@ val GlassSurfaceDark: Color
 
 val GlassSurfaceUltra: Color
     @Composable @ReadOnlyComposable get() = SurfaceWhite
+
+val GlassFillColor: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.glassFill
+
+val GlassNestedRowSurface: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.nestedRowSurface
+
+val GlassBorderStart: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.glassBorderStart
+
+val GlassBorderEnd: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.glassBorderEnd
+
+val GlassTopHighlightColor: Color
+    @Composable @ReadOnlyComposable get() = LocalAppPalette.current.glassTopHighlight

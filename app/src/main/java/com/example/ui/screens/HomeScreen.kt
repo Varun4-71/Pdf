@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -66,12 +67,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -95,13 +101,18 @@ import com.example.engine.RecentToolsStore
 import com.example.engine.ThemeStore
 import com.example.engine.ViewerLaunch
 import com.example.model.PdfTool
-import com.example.ui.components.ThemePickerSheet
 import com.example.ui.components.rememberReducedMotion
 import com.example.ui.theme.AppBackground
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.DangerRed
+import com.example.ui.theme.GlassCard
+import com.example.ui.theme.GlassNestedRowSurface
+import com.example.ui.theme.GlassTokens
 import com.example.ui.theme.InkMuted
 import com.example.ui.theme.InkPrimary
+import com.example.ui.theme.InkSecondary
+import com.example.ui.theme.LocalAppPalette
+import com.example.ui.theme.MeshBackground
 import com.example.ui.theme.NexusRadii
 import com.example.ui.theme.NexusSpacing
 import com.example.ui.theme.OnPrimary
@@ -109,8 +120,10 @@ import com.example.ui.theme.PrimaryBlue
 import com.example.ui.theme.PrimaryBlueSoft
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.SuccessSoft
+import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.SurfaceSubtle
 import com.example.ui.theme.SurfaceWhite
+import com.example.ui.theme.frostedGlassSurface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -134,17 +147,29 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedCategory by rememberSaveable { mutableStateOf(HomeCategory.ALL) }
-    var showThemeSheet by remember { mutableStateOf(false) }
     var infoTarget by remember { mutableStateOf<RecentFile?>(null) }
     var removeTarget by remember { mutableStateOf<RecentFile?>(null) }
     var refreshTick by remember { mutableIntStateOf(0) }
-    var recents by remember { mutableStateOf<List<RecentFile>>(emptyList()) }
-    var recentToolRoutes by remember { mutableStateOf<List<String>>(emptyList()) }
-    val themeSettings by ThemeStore.settings.collectAsState()
+    // Seed synchronously from SharedPreferences so the LazyColumn has its real item layout on frame 1 when returning
+    var recents by remember { mutableStateOf(RecentFiles.list(context)) }
+    var recentToolRoutes by remember { mutableStateOf(RecentToolsStore.list(context)) }
+    var savedAnchorKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedAnchorOffset by rememberSaveable { mutableIntStateOf(0) }
+    var restorePending by rememberSaveable { mutableStateOf(false) }
+
+    val saveScrollAnchor: () -> Unit = {
+        val firstKey = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String
+        if (firstKey != null) {
+            savedAnchorKey = firstKey
+            savedAnchorOffset = listState.firstVisibleItemScrollOffset
+            restorePending = true
+        }
+    }
 
     // Refresh recent files & recently used tools whenever returning to HomeScreen
     DisposableEffect(lifecycleOwner) {
@@ -207,6 +232,7 @@ fun HomeScreen(
 
     val openTile = remember(context, onToolSelected, onNavigate) {
         { tile: HomeTile ->
+            saveScrollAnchor()
             RecentToolsStore.record(context, tile.route)
             recentToolRoutes = RecentToolsStore.list(context)
             val legacy = tile.legacyTool
@@ -216,6 +242,7 @@ fun HomeScreen(
 
     val openRecent = remember(onNavigate) {
         { recent: RecentFile ->
+            saveScrollAnchor()
             ViewerLaunch.open(Uri.parse(recent.uri))
             onNavigate("viewer")
         }
@@ -236,65 +263,107 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(selectedCategory) {
-        listState.scrollToItem(0)
-    }
-
     val trimmedQuery by remember { derivedStateOf { searchQuery.trim() } }
     val isSearching by remember { derivedStateOf { searchExpanded && trimmedQuery.isNotEmpty() } }
     val searchResults by remember(recents) {
         derivedStateOf { matchHomeSearch(trimmedQuery, allHomeTiles, recents) }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(AppBackground)) {
-        val isExpanded = maxWidth >= 840.dp
-        val selectCategory: (HomeCategory) -> Unit = { category ->
-            if (searchQuery.isNotEmpty()) searchQuery = ""
-            searchExpanded = false
-            selectedCategory = category
-        }
-
-        Row(modifier = Modifier.fillMaxSize()) {
-            if (isExpanded) {
-                HomeNavigationRail(
-                    selected = selectedCategory,
-                    onSelect = selectCategory
-                )
-                VerticalDivider(thickness = 1.dp, color = BorderSubtle)
+    // Restore exact scroll anchor after returning from a tool (handles new recent tool/file rows above)
+    LaunchedEffect(restorePending, selectedCategory, isSearching, recentTools.isNotEmpty(), recents.isNotEmpty()) {
+        if (!restorePending || isSearching) return@LaunchedEffect
+        val key = savedAnchorKey
+        if (key != null) {
+            val keys = buildHomeItemKeys(
+                selectedCategory = selectedCategory,
+                hasRecentTools = recentTools.isNotEmpty(),
+                hasRecents = recents.isNotEmpty()
+            )
+            val targetIndex = keys.indexOf(key)
+            if (targetIndex >= 0) {
+                listState.scrollToItem(targetIndex, savedAnchorOffset)
             }
-            Scaffold(
-                modifier = Modifier.weight(1f),
-                containerColor = AppBackground,
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                bottomBar = {
-                    if (!isExpanded) {
-                        HomeBottomBar(
-                            selected = selectedCategory,
-                            onSelect = selectCategory
-                        )
-                    }
+        }
+        restorePending = false
+    }
+
+    MeshBackground {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isExpanded = maxWidth >= 840.dp
+            val selectCategory: (HomeCategory) -> Unit = { category ->
+                if (searchQuery.isNotEmpty()) searchQuery = ""
+                searchExpanded = false
+                if (category != selectedCategory) {
+                    savedAnchorKey = null
+                    savedAnchorOffset = 0
+                    restorePending = false
+                    selectedCategory = category
+                    coroutineScope.launch { listState.scrollToItem(0) }
                 }
-            ) { innerPadding ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .statusBarsPadding(),
-                    contentAlignment = Alignment.TopCenter
-                ) {
-                    LazyColumn(
-                        state = listState,
+            }
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (isExpanded) {
+                    HomeNavigationRail(
+                        selected = selectedCategory,
+                        onSelect = selectCategory
+                    )
+                    VerticalDivider(thickness = 1.dp, color = BorderSubtle)
+                }
+                Scaffold(
+                    modifier = Modifier.weight(1f),
+                    containerColor = Color.Transparent,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0)
+                ) { innerPadding ->
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .widthIn(max = if (isExpanded) 820.dp else 720.dp),
-                        contentPadding = PaddingValues(
-                            start = NexusSpacing.Md,
-                            end = NexusSpacing.Md,
-                            top = NexusSpacing.Sm,
-                            bottom = NexusSpacing.Xl
-                        ),
-                verticalArrangement = Arrangement.spacedBy(NexusSpacing.Sm)
-            ) {
+                            .padding(innerPadding)
+                            .statusBarsPadding(),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                        val listBottomFadeModifier = if (!isExpanded) {
+                            Modifier
+                                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                .drawWithContent {
+                                    drawContent()
+                                    val barClearancePx = (84.dp + navBottomPadding).toPx()
+                                    val fadeBandPx = 68.dp.toPx()
+                                    val fadeEnd = (size.height - barClearancePx).coerceAtLeast(0f)
+                                    val fadeStart = (fadeEnd - fadeBandPx).coerceAtLeast(0f)
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            colorStops = arrayOf(
+                                                0.0f to Color.Black,
+                                                0.35f to Color.Black.copy(alpha = 0.62f),
+                                                0.68f to Color.Black.copy(alpha = 0.20f),
+                                                0.90f to Color.Black.copy(alpha = 0.04f),
+                                                1.0f to Color.Transparent
+                                            ),
+                                            startY = fadeStart,
+                                            endY = fadeEnd.coerceAtLeast(fadeStart + 1f)
+                                        ),
+                                        blendMode = BlendMode.DstIn
+                                    )
+                                }
+                        } else {
+                            Modifier
+                        }
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = if (isExpanded) 820.dp else 720.dp)
+                                .then(listBottomFadeModifier),
+                            contentPadding = PaddingValues(
+                                start = NexusSpacing.Md,
+                                end = NexusSpacing.Md,
+                                top = NexusSpacing.Sm,
+                                bottom = if (isExpanded) NexusSpacing.Xl else 148.dp + navBottomPadding
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(NexusSpacing.Sm)
+                        ) {
                 item(key = "home_header", contentType = "header") {
                     val headerTitle = if (selectedCategory == HomeCategory.ALL || searchExpanded) {
                         stringResource(R.string.nexus_brand_name)
@@ -304,7 +373,6 @@ fun HomeScreen(
                     HomeTopHeader(
                         title = headerTitle,
                         searchExpanded = searchExpanded,
-                        onOpenTheme = { showThemeSheet = true },
                         onToggleSearch = {
                             if (searchExpanded) {
                                 searchQuery = ""
@@ -394,6 +462,7 @@ fun HomeScreen(
                                     .weight(1f)
                                     .testTag("quick_scan_button"),
                                 onClick = {
+                                    saveScrollAnchor()
                                     RecentToolsStore.record(context, "scan")
                                     recentToolRoutes = RecentToolsStore.list(context)
                                     onNavigate("scan")
@@ -409,6 +478,7 @@ fun HomeScreen(
                                     .weight(1f)
                                     .testTag("quick_merge_button"),
                                 onClick = {
+                                    saveScrollAnchor()
                                     RecentToolsStore.record(context, PdfTool.MERGE.id)
                                     recentToolRoutes = RecentToolsStore.list(context)
                                     onToolSelected(PdfTool.MERGE)
@@ -474,19 +544,17 @@ fun HomeScreen(
                     }
                 }
             }
+            if (!isExpanded) {
+                HomeBottomBar(
+                    selected = selectedCategory,
+                    onSelect = selectCategory,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
+                }
+            }
         }
     }
-        }
-    }
-
-    if (showThemeSheet) {
-        ThemePickerSheet(
-            selectedPreset = themeSettings.preset,
-            selectedMode = themeSettings.mode,
-            onSelectPreset = { preset -> ThemeStore.setPreset(context, preset) },
-            onSelectMode = { mode -> ThemeStore.setMode(context, mode) },
-            onDismiss = { showThemeSheet = false }
-        )
     }
 
     val selectedInfo = infoTarget
@@ -505,7 +573,7 @@ fun HomeScreen(
     if (pendingRemove != null) {
         AlertDialog(
             onDismissRequest = { removeTarget = null },
-            containerColor = SurfaceWhite,
+            containerColor = SurfaceElevated,
             title = {
                 Text(
                     text = stringResource(R.string.confirm_remove_recent_title),
@@ -545,8 +613,9 @@ private fun HomeNavigationRail(
     selected: HomeCategory,
     onSelect: (HomeCategory) -> Unit
 ) {
+    val railColor = if (LocalAppPalette.current.isDark) GlassNestedRowSurface else SurfaceWhite
     NavigationRail(
-        containerColor = SurfaceWhite,
+        containerColor = railColor,
         modifier = Modifier
             .fillMaxHeight()
             .statusBarsPadding()
@@ -588,7 +657,8 @@ private fun HomeNavigationRail(
 @Composable
 private fun HomeBottomBar(
     selected: HomeCategory,
-    onSelect: (HomeCategory) -> Unit
+    onSelect: (HomeCategory) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val items = HomeCategory.entries
     val selectedIndex = remember(selected) { items.indexOf(selected).coerceAtLeast(0) }
@@ -596,6 +666,7 @@ private fun HomeBottomBar(
     val density = LocalDensity.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val reducedMotion = rememberReducedMotion()
+    val isDark = LocalAppPalette.current.isDark
 
     LaunchedEffect(selectedIndex, reducedMotion) {
         if (reducedMotion) {
@@ -611,49 +682,89 @@ private fun HomeBottomBar(
         }
     }
 
-    Surface(
-        color = SurfaceWhite,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column {
-            HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
-            BoxWithConstraints(
+    val barContent: @Composable () -> Unit = {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = if (isDark) 68.dp else NavBarMinHeight)
+        ) {
+            val tabCount = items.size.coerceAtLeast(1)
+            val slotWidthPx = constraints.maxWidth.toFloat() / tabCount
+            val pillWidthPx = with(density) { NavPillWidth.toPx() }
+
+            Box(
+                modifier = Modifier
+                    .padding(top = NavIconTopPadding)
+                    .size(width = NavPillWidth, height = NavPillHeight)
+                    .graphicsLayer {
+                        val current = indicatorPos.value
+                        val speed = abs(indicatorPos.velocity)
+                        val stretch = (speed * 0.055f).coerceIn(0f, 0.36f)
+                        val visualPos = if (isRtl) (tabCount - 1) - current else current
+                        val centerPx = slotWidthPx * (visualPos + 0.5f)
+                        translationX = centerPx - pillWidthPx / 2f
+                        scaleX = 1f + stretch
+                        scaleY = 1f - stretch * 0.16f
+                    }
+                    .background(
+                        color = if (isDark) PrimaryBlue.copy(alpha = 0.22f) else PrimaryBlueSoft,
+                        shape = CircleShape
+                    )
+            )
+
+            Row(modifier = Modifier.fillMaxWidth()) {
+                items.forEach { category ->
+                    HomeBottomBarItem(
+                        category = category,
+                        isSelected = category == selected,
+                        onClick = { onSelect(category) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+
+    if (isDark) {
+        // Stronger bottom fade scrim so only content above the bar remains visible
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.Transparent,
+                            0.28f to AppBackground.copy(alpha = 0.65f),
+                            0.50f to AppBackground.copy(alpha = 0.90f),
+                            1.0f to AppBackground.copy(alpha = 0.96f)
+                        )
+                    )
+                )
+                .padding(top = 32.dp)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(horizontal = NexusSpacing.Md, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .heightIn(min = NavBarMinHeight)
+                    .widthIn(max = 520.dp)
+                    .frostedGlassSurface(
+                        shape = RoundedCornerShape(28.dp),
+                        elevation = GlassTokens.AmbientShadowElevation
+                    )
             ) {
-                val tabCount = items.size.coerceAtLeast(1)
-                val slotWidthPx = constraints.maxWidth.toFloat() / tabCount
-                val pillWidthPx = with(density) { NavPillWidth.toPx() }
-
-                Box(
-                    modifier = Modifier
-                        .padding(top = NavIconTopPadding)
-                        .size(width = NavPillWidth, height = NavPillHeight)
-                        .graphicsLayer {
-                            val current = indicatorPos.value
-                            val speed = abs(indicatorPos.velocity)
-                            val stretch = (speed * 0.055f).coerceIn(0f, 0.36f)
-                            val visualPos = if (isRtl) (tabCount - 1) - current else current
-                            val centerPx = slotWidthPx * (visualPos + 0.5f)
-                            translationX = centerPx - pillWidthPx / 2f
-                            scaleX = 1f + stretch
-                            scaleY = 1f - stretch * 0.16f
-                        }
-                        .background(PrimaryBlueSoft, CircleShape)
-                )
-
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    items.forEach { category ->
-                        HomeBottomBarItem(
-                            category = category,
-                            isSelected = category == selected,
-                            onClick = { onSelect(category) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
+                barContent()
+            }
+        }
+    } else {
+        Surface(
+            color = SurfaceWhite,
+            modifier = modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
+                HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
+                barContent()
             }
         }
     }
@@ -789,56 +900,119 @@ private fun HomeBottomBarItem(
 
 @Composable
 private fun OpenPdfHeroCard(onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(NexusRadii.Card))
-            .background(PrimaryBlue)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 16.dp)
-            .testTag("open_pdf_hero_card"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Box(
+    val isDark = LocalAppPalette.current.isDark
+    if (isDark) {
+        // Primary frosted hero card refracting the ambient Indigo/Cyan glow orbs
+        GlassCard(
             modifier = Modifier
-                .size(44.dp)
-                .clip(HeroIconShape)
-                .background(OnPrimary.copy(alpha = 0.16f)),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .testTag("open_pdf_hero_card"),
+            shape = RoundedCornerShape(NexusRadii.Sheet),
+            frosted = true,
+            onClick = onClick
         ) {
-            Icon(
-                imageVector = Icons.Rounded.PictureAsPdf,
-                contentDescription = null,
-                tint = OnPrimary,
-                modifier = Modifier.size(22.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(HeroIconShape)
+                        .background(PrimaryBlue),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PictureAsPdf,
+                        contentDescription = null,
+                        tint = OnPrimary,
+                        modifier = Modifier.size(23.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Open a PDF",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = InkPrimary
+                    )
+                    Text(
+                        text = "Read, search, and print",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkSecondary
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                        contentDescription = null,
+                        tint = InkPrimary,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            }
         }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "Open a PDF",
-                style = MaterialTheme.typography.titleMedium,
-                color = OnPrimary
-            )
-            Text(
-                text = "Read, search, and print",
-                style = MaterialTheme.typography.bodySmall,
-                color = OnPrimary.copy(alpha = 0.84f)
-            )
-        }
-        Box(
+    } else {
+        Row(
             modifier = Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-                .background(OnPrimary.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(NexusRadii.Card))
+                .background(PrimaryBlue)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 18.dp, vertical = 16.dp)
+                .testTag("open_pdf_hero_card"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
-                contentDescription = null,
-                tint = OnPrimary,
-                modifier = Modifier.size(13.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(HeroIconShape)
+                    .background(OnPrimary.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PictureAsPdf,
+                    contentDescription = null,
+                    tint = OnPrimary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Open a PDF",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = OnPrimary
+                )
+                Text(
+                    text = "Read, search, and print",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnPrimary.copy(alpha = 0.84f)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(OnPrimary.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                    contentDescription = null,
+                    tint = OnPrimary,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
         }
     }
 }
@@ -856,7 +1030,7 @@ private fun QuickActionButton(
     Row(
         modifier = modifier
             .clip(CardShape)
-            .background(SurfaceWhite)
+            .background(GlassNestedRowSurface)
             .border(1.dp, BorderSubtle, CardShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -956,7 +1130,7 @@ private fun CleanToolCard(
         modifier = modifier
             .heightIn(min = 108.dp)
             .clip(CardShape)
-            .background(SurfaceWhite)
+            .background(GlassNestedRowSurface)
             .border(1.dp, BorderSubtle, CardShape)
             .clickable(onClick = onClick)
             .padding(14.dp)
@@ -1004,7 +1178,7 @@ private fun SearchResultCard(tile: HomeTile, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(CardShape)
-            .background(SurfaceWhite)
+            .background(GlassNestedRowSurface)
             .border(1.dp, BorderSubtle, CardShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -1057,7 +1231,7 @@ private fun EmptySearchState(query: String, onClear: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(CardShape)
-            .background(SurfaceWhite)
+            .background(GlassNestedRowSurface)
             .border(1.dp, BorderSubtle, CardShape)
             .padding(NexusSpacing.Xl),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1104,4 +1278,34 @@ private fun EmptySearchState(query: String, onClear: () -> Unit) {
             )
         }
     }
+}
+
+private fun buildHomeItemKeys(
+    selectedCategory: HomeCategory,
+    hasRecentTools: Boolean,
+    hasRecents: Boolean
+): List<String> {
+    val keys = ArrayList<String>()
+    keys.add("home_header")
+    keys.add("expandable_search")
+    if (selectedCategory == HomeCategory.ALL) {
+        keys.add("open_hero")
+        keys.add("quick_actions")
+        if (hasRecentTools) keys.add("recent_tools_strip")
+        if (hasRecents) {
+            keys.add("recents_header")
+            keys.add("recents_list")
+        }
+        orderedCategories.forEach { category ->
+            keys.add("header_${category.name}")
+            pairsByCategory[category].orEmpty().forEach { pair ->
+                keys.add(pair.key)
+            }
+        }
+    } else {
+        pairsByCategory[selectedCategory].orEmpty().forEach { pair ->
+            keys.add("tab_${pair.key}")
+        }
+    }
+    return keys
 }
